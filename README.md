@@ -21,6 +21,8 @@ backend/AttendanceApi/    .NET 10 Web API
   Data/                    AttendanceDbContext
   Migrations/              EF Core migrations (source of truth for schema)
   ComInterop/               Interop.zkemkeeper.dll (generated COM shim, do not hand-edit)
+agent/SiteAgent/           Site Agent: Windows service (x86, self-contained) that reads a site's devices on its LAN and calls /api/agent/*
+agent/install-service.ps1   Installs/upgrades the agent as a service on a site PC (uninstall-service.ps1 removes it)
 frontend/                  Next.js app (devices / employees / logs pages)
 ```
 
@@ -124,6 +126,37 @@ last-seen time (online = seen within 2 minutes).
 A command the agent takes but never reports on is re-sent after 10 minutes, and expires
 after 3 deliveries. Commands are queued with `POST /api/agents/{id}/commands`; a download
 covers at most 31 days and cannot end in the future.
+
+## Installing a Site Agent
+
+The agent (`agent/SiteAgent`) is a self-contained x86 Windows service: the site PC needs
+no .NET runtime, only the ZKTeco SDK (`zkemkeeper.dll` registered with the 32-bit
+`C:\Windows\SysWOW64\regsvr32.exe`) and a network route to its devices.
+
+1. On the Locations page, make sure the site exists. On the Devices page, set each of its
+   terminals' **Connection** to *Site Agent* and enter the IP the agent will reach it on.
+2. On the Site agents page, add an agent for the location and copy the key it shows.
+3. Build once, anywhere with the .NET SDK: `dotnet publish agent/SiteAgent -c Release -o agent/publish`
+4. Copy the `agent` folder to the site PC and, in an elevated PowerShell:
+   `.\install-service.ps1 -ServerUrl https://<your-server>` (it prompts for the key).
+
+Within a minute the agent shows **Online**. It then syncs users hourly and uploads new
+punches every 5 minutes; the first pull covers the last 7 days. Older days are fetched with
+a `DownloadLogs` command. Logs go to Event Viewer → Application, source *SFPL Site Agent*.
+Re-running the script upgrades in place.
+
+How it behaves when things fail:
+- **Internet or server down:** nothing is lost. The terminal is the buffer: the agent's
+  per-device cursor (`%ProgramData%\SFPL\SiteAgent\cursors.json`) only advances on a
+  confirmed upload, so the next successful pull sends everything since.
+- **A device is off:** logged and retried next pull; the site's other devices carry on.
+- **Key rotated or agent removed:** logged as critical; retried every 5 minutes until the
+  service is reinstalled with the new key.
+- **Device clock far ahead:** punches more than a day in the future are not uploaded, so a
+  wrong clock cannot push the cursor past real punches.
+
+For demos, `-UseSimulator` replaces the real devices with generated, repeatable punches
+(8 people per device, ~45 days of history), so one PC can stand in for a whole site.
 
 ## Daily attendance
 

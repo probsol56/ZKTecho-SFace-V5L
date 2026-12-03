@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <!-- Windows-only: zkemkeeper is a COM server and the agent runs as a Windows service. -->
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- zkemkeeper.dll is a 32-bit-only COM server, same constraint as the API. -->
+    <PlatformTarget>x86</PlatformTarget>
+    <RuntimeIdentifier>win-x86</RuntimeIdentifier>
+    <!-- Self-contained so a site PC needs no .NET runtime installed (in particular no
+         x86 runtime, which 64-bit Windows does not ship). -->
+    <SelfContained>true</SelfContained>
+    <!-- One exe (plus appsettings.json) to copy to a site PC instead of ~200 files. -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <AssemblyName>SfplSiteAgent</AssemblyName>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.Options.DataAnnotations" Version="10.0.15" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The same generated COM shim the API uses (see AttendanceApi.csproj). Only
+         metadata - the COM server itself must be registered with regsvr32 on the
+         site PC. -->
+    <Reference Include="Interop.zkemkeeper">
+      <HintPath>..\..\backend\AttendanceApi\ComInterop\Interop.zkemkeeper.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

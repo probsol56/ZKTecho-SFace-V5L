@@ -31,3 +31,8 @@ backend/**/obj/
 .DS_Store
 *.pem
 .vercel
+
+# --- site agent (.NET) ---
+agent/**/bin/
+agent/**/obj/
+agent/**/publish/
