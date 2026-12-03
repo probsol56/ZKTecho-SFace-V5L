@@ -14,6 +14,8 @@ public class AttendanceDbContext(DbContextOptions<AttendanceDbContext> options) 
     public DbSet<Location> Locations => Set<Location>();
     public DbSet<SiteAgent> SiteAgents => Set<SiteAgent>();
     public DbSet<AgentCommand> AgentCommands => Set<AgentCommand>();
+    public DbSet<ProcessJob> ProcessJobs => Set<ProcessJob>();
+    public DbSet<ProcessJobStep> ProcessJobSteps => Set<ProcessJobStep>();
 
     // Every DateTime in this model is a UTC instant. SQL Server's datetime2 stores no
     // offset, so values read back as DateTimeKind.Unspecified - and serialize to JSON
@@ -73,6 +75,44 @@ public class AttendanceDbContext(DbContextOptions<AttendanceDbContext> options) 
                 .WithMany()
                 .HasForeignKey(c => c.DeviceId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ProcessJob>(entity =>
+        {
+            // The worker picks up unfinished jobs by status, oldest first.
+            entity.HasIndex(j => j.Status);
+            entity.Property(j => j.Message).HasMaxLength(1000);
+        });
+
+        modelBuilder.Entity<ProcessJobLocation>(entity =>
+        {
+            entity.HasKey(l => new { l.ProcessJobId, l.LocationId });
+            entity.HasOne<ProcessJob>()
+                .WithMany(j => j.Locations)
+                .HasForeignKey(l => l.ProcessJobId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            // Job history must not block deleting an (already empty) location.
+            entity.HasOne(l => l.Location)
+                .WithMany()
+                .HasForeignKey(l => l.LocationId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ProcessJobStep>(entity =>
+        {
+            entity.Property(s => s.DeviceName).HasMaxLength(200);
+            entity.Property(s => s.Message).HasMaxLength(1000);
+            entity.HasOne<ProcessJob>()
+                .WithMany(j => j.Steps)
+                .HasForeignKey(s => s.ProcessJobId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            // A removed device leaves its step in history under the snapshot name.
+            entity.HasOne<Device>()
+                .WithMany()
+                .HasForeignKey(s => s.DeviceId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
 
         modelBuilder.Entity<Device>(entity =>

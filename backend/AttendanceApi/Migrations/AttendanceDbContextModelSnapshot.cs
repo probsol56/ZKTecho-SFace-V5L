@@ -273,6 +273,111 @@ namespace AttendanceApi.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AttendanceApi.Models.ProcessJob", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AbsencesCreated")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("DaysProcessed")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("FromDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Message")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<bool>("Redownload")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("RowsWritten")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("StartedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("ToDate")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Status");
+
+                    b.ToTable("ProcessJobs");
+                });
+
+            modelBuilder.Entity("AttendanceApi.Models.ProcessJobLocation", b =>
+                {
+                    b.Property<int>("ProcessJobId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("LocationId")
+                        .HasColumnType("int");
+
+                    b.HasKey("ProcessJobId", "LocationId");
+
+                    b.HasIndex("LocationId");
+
+                    b.ToTable("ProcessJobLocation");
+                });
+
+            modelBuilder.Entity("AttendanceApi.Models.ProcessJobStep", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("AgentCommandId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ConnectionType")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("DeviceId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("DeviceName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Message")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<int>("ProcessJobId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeviceId");
+
+                    b.HasIndex("ProcessJobId");
+
+                    b.ToTable("ProcessJobSteps");
+                });
+
             modelBuilder.Entity("AttendanceApi.Models.SiteAgent", b =>
                 {
                     b.Property<int>("Id")
@@ -430,6 +535,37 @@ namespace AttendanceApi.Migrations
                     b.Navigation("Location");
                 });
 
+            modelBuilder.Entity("AttendanceApi.Models.ProcessJobLocation", b =>
+                {
+                    b.HasOne("AttendanceApi.Models.Location", "Location")
+                        .WithMany()
+                        .HasForeignKey("LocationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("AttendanceApi.Models.ProcessJob", null)
+                        .WithMany("Locations")
+                        .HasForeignKey("ProcessJobId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Location");
+                });
+
+            modelBuilder.Entity("AttendanceApi.Models.ProcessJobStep", b =>
+                {
+                    b.HasOne("AttendanceApi.Models.Device", null)
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("AttendanceApi.Models.ProcessJob", null)
+                        .WithMany("Steps")
+                        .HasForeignKey("ProcessJobId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("AttendanceApi.Models.SiteAgent", b =>
                 {
                     b.HasOne("AttendanceApi.Models.Location", "Location")
@@ -449,6 +585,13 @@ namespace AttendanceApi.Migrations
             modelBuilder.Entity("AttendanceApi.Models.Employee", b =>
                 {
                     b.Navigation("AttendanceLogs");
+                });
+
+            modelBuilder.Entity("AttendanceApi.Models.ProcessJob", b =>
+                {
+                    b.Navigation("Locations");
+
+                    b.Navigation("Steps");
                 });
 #pragma warning restore 612, 618
         }

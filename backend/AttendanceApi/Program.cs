@@ -15,6 +15,10 @@ builder.Services.AddScoped<DeviceSyncService>();
 builder.Services.AddScoped<DeviceTemplateTransferService>();
 builder.Services.AddScoped<AttendanceDayService>();
 builder.Services.AddScoped<AgentCommandService>();
+builder.Services.AddScoped<ProcessJobService>();
+builder.Services.AddScoped<ProcessJobRunner>();
+builder.Services.AddSingleton<ProcessJobQueue>();
+builder.Services.AddHostedService<ProcessJobWorker>();
 builder.Services.AddHostedService<DailyAttendanceFinalizerService>();
 
 // Only Site Agents authenticate today, so this is not a default scheme: endpoints

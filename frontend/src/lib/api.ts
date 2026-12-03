@@ -387,3 +387,44 @@ export function updateWorkSchedule(input: {
 }) {
   return apiFetch<WorkSchedule>("/api/work-schedule", { method: "PUT", body: JSON.stringify(input) });
 }
+
+export type ProcessJobStatus = "Queued" | "Downloading" | "Processing" | "Succeeded" | "Partial" | "Failed";
+
+export type ProcessStepStatus = "Pending" | "Waiting" | "Succeeded" | "Failed" | "Skipped" | "TimedOut";
+
+export type ProcessJobStep = {
+  id: number;
+  deviceName: string;
+  connectionType: DeviceConnectionType;
+  status: ProcessStepStatus;
+  message: string | null;
+};
+
+export type ProcessJob = {
+  id: number;
+  fromDate: string;
+  toDate: string;
+  redownload: boolean;
+  status: ProcessJobStatus;
+  createdAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  message: string | null;
+  daysProcessed: number;
+  rowsWritten: number;
+  absencesCreated: number;
+  locations: { id: number; name: string }[];
+  steps: ProcessJobStep[];
+};
+
+export function createProcessJob(input: { from: string; to: string; locationIds: number[]; redownload: boolean }) {
+  return apiFetch<ProcessJob>("/api/process-jobs", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function getProcessJobs(take = 10) {
+  return apiFetch<ProcessJob[]>(`/api/process-jobs?take=${take}`);
+}
+
+export function getProcessJob(id: number) {
+  return apiFetch<ProcessJob>(`/api/process-jobs/${id}`);
+}

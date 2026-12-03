@@ -15,8 +15,8 @@ Attendance tracking for ZKTeco biometric terminals. Pulls users and attendance l
 
 ```
 backend/AttendanceApi/    .NET 10 Web API
-  Controllers/             Adms (ADMS push, no zkemkeeper), Devices (zkemkeeper pull), Agent (Site Agent API, API-key auth), Agents (agent admin), Locations, Employees, AttendanceLogs, Dashboard
-  Services/                DeviceSyncService, AgentCommandService, AgentAuthentication, ZkemkeeperDeviceClient (COM pull path only)
+  Controllers/             Adms (ADMS push, no zkemkeeper), Devices (zkemkeeper pull), Agent (Site Agent API, API-key auth), Agents (agent admin), ProcessJobs (download + process a date range), Locations, Employees, AttendanceLogs, Dashboard
+  Services/                DeviceSyncService, AgentCommandService, AgentAuthentication, ProcessJob{Service,Runner,Worker}, ZkemkeeperDeviceClient (COM pull path only)
   Models/                  Location, Device, Employee, AttendanceLog (EF entities)
   Data/                    AttendanceDbContext
   Migrations/              EF Core migrations (source of truth for schema)
@@ -157,6 +157,26 @@ How it behaves when things fail:
 
 For demos, `-UseSimulator` replaces the real devices with generated, repeatable punches
 (8 people per device, ~45 days of history), so one PC can stand in for a whole site.
+
+## Processing past days
+
+Today is processed automatically as punches arrive. For a past day - a site was offline,
+a device was replaced, the schedule changed - use **Process attendance**: pick dates (at
+most 31 days, none in the future) and locations, and it runs as one background job
+(`POST /api/process-jobs`, progress at `GET /api/process-jobs/{id}`):
+
+1. **Download** (optional, on by default), per device by its connection type:
+   *Site Agent* - a `DownloadLogs` command is queued and the job waits up to 5 minutes for
+   the agent's result; if the agent is offline the command stays queued for when it
+   reconnects, but the job does not wait. *Direct* - the server reads the device itself.
+   *ADMS* - skipped, the device pushes on its own.
+2. **Process** - the chosen locations' employees are recalculated for the range. Absences
+   are only recorded for days that are over, never for today.
+3. **Result** - *Done*, or *Done with problems* naming each device that could not be
+   refreshed and why, so it is clear which days may be missing punches.
+
+Jobs run one at a time, in order. A job interrupted by a restart is picked up again on
+start; every step is safe to repeat.
 
 ## Daily attendance
 

@@ -49,10 +49,6 @@ public class AgentsController(AttendanceDbContext db, AgentCommandService comman
     private const int DefaultCommandHistory = 20;
     private const int MaxCommandHistory = 100;
 
-    // Agents heartbeat every minute; missing two in a row means the service, the PC
-    // or the site's internet is down.
-    private static readonly TimeSpan OnlineThreshold = TimeSpan.FromMinutes(2);
-
     [HttpGet]
     public async Task<ActionResult<List<SiteAgentResponse>>> GetAll(CancellationToken ct)
     {
@@ -192,6 +188,6 @@ public class AgentsController(AttendanceDbContext db, AgentCommandService comman
     private static string ResolveStatus(DateTime? lastSeenAt, DateTime now)
     {
         if (lastSeenAt is null) return "never";
-        return now - lastSeenAt.Value <= OnlineThreshold ? "online" : "offline";
+        return AgentPresence.IsOnline(lastSeenAt, now) ? "online" : "offline";
     }
 }
