@@ -123,6 +123,8 @@ public class AttendanceDbContext(DbContextOptions<AttendanceDbContext> options) 
                 .WithMany()
                 .HasForeignKey(d => d.LocationId)
                 .OnDelete(DeleteBehavior.Restrict);
+
+            entity.Property(d => d.LastError).HasMaxLength(Device.MaxErrorLength);
         });
 
         modelBuilder.Entity<Employee>(entity =>

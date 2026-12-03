@@ -30,6 +30,7 @@ public class AgentWorker(
 
     private readonly AgentOptions settings = options.Value;
     private readonly Dictionary<int, DateTime> lastUserSyncUtc = [];
+    private readonly DeviceHealthTracker health = new();
 
     private List<DeviceTarget>? devices;
     private DateTime nextHeartbeat = DateTime.MinValue;
@@ -109,7 +110,8 @@ public class AgentWorker(
 
     private async Task RefreshDevicesAsync(CancellationToken ct)
     {
-        var response = await server.HeartbeatAsync(Version, ct);
+        var report = health.Snapshot(devices?.Select(d => d.Id) ?? []);
+        var response = await server.HeartbeatAsync(Version, report, ct);
         var latest = response.Devices
             .Select(d => new DeviceTarget(d.Id, d.Name, d.IpAddress, d.Port))
             .ToList();
@@ -143,6 +145,7 @@ public class AgentWorker(
                 ?? DateTime.Today.AddDays(-settings.InitialBackfillDays);
 
             var all = await reader.ReadPunchesAsync(device, ct);
+            health.Reached(device.Id);
             var pending = Plausible(all, device).Where(p => p.LocalTime >= since).ToList();
             if (pending.Count == 0) return;
 
@@ -158,6 +161,7 @@ public class AgentWorker(
         }
         catch (DeviceUnreachableException ex)
         {
+            health.Failed(device.Id, ex.Message);
             logger.LogWarning("{Message} Will retry on the next pull.", ex.Message);
         }
         catch (HttpRequestException ex) when (ex.StatusCode is not null)
@@ -172,6 +176,7 @@ public class AgentWorker(
     private async Task<int> SyncUsersAsync(DeviceTarget device, CancellationToken ct)
     {
         var users = await reader.ReadUsersAsync(device, ct);
+        health.Reached(device.Id);
         var received = await server.UploadUsersAsync(device.Id, users, ct);
         logger.LogInformation("{Device}: synced {Count} users", device.Name, received);
         return received;
@@ -220,6 +225,7 @@ public class AgentWorker(
             catch (Exception ex) when (ex is DeviceUnreachableException or NotSupportedException
                                            or HttpRequestException { StatusCode: not null })
             {
+                if (ex is DeviceUnreachableException) health.Failed(device.Id, ex.Message);
                 allSucceeded = false;
                 outcomes.Add($"{device.Name}: {ex.Message}");
             }
@@ -238,6 +244,7 @@ public class AgentWorker(
         }
 
         var all = await reader.ReadPunchesAsync(device, ct);
+        health.Reached(device.Id);
         var inRange = Plausible(all, device)
             .Where(p => DateOnly.FromDateTime(p.LocalTime) is var day && day >= from && day <= to)
             .ToList();

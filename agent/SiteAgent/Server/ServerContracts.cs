@@ -6,7 +6,11 @@ namespace SiteAgent.Server;
 // Wire contracts of the server's /api/agent/* endpoints (AgentController.cs).
 // JSON is camelCase both ways (JsonSerializerDefaults.Web).
 
-public record HeartbeatRequest(string AgentVersion);
+// Seconds since the agent last read the device / last failed to; null when that has
+// not happened since the agent started.
+public record DeviceHealthReport(int DeviceId, int? SecondsSinceReached, int? SecondsSinceError, string? LastError);
+
+public record HeartbeatRequest(string AgentVersion, List<DeviceHealthReport> Devices);
 
 public record AgentDeviceConfig(int Id, string Name, string IpAddress, int Port, string? SerialNumber);
 

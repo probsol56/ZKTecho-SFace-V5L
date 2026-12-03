@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getDashboardSummary } from "@/lib/api";
-import type { DeviceStatus } from "@/lib/api";
+import { DEVICE_HEALTH, needsAttention } from "@/lib/device-health";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -12,11 +12,6 @@ import { RefreshButton } from "./RefreshButton";
 
 export const dynamic = "force-dynamic";
 
-const STATUS_LABEL: Record<DeviceStatus, string> = {
-  online: "Online",
-  offline: "Offline",
-  never: "Never synced",
-};
 
 
 export default async function DashboardPage() {
@@ -39,10 +34,10 @@ export default async function DashboardPage() {
           tone="success"
         />
         <StatCard
-          label="Offline"
-          value={summary.offlineDevices}
+          label="Need attention"
+          value={summary.devicesNeedingAttention}
           icon={<PulseIcon className="h-5 w-5" />}
-          tone={summary.offlineDevices > 0 ? "danger" : "default"}
+          tone={summary.devicesNeedingAttention > 0 ? "danger" : "default"}
         />
         <StatCard label="Employees" value={summary.totalEmployees} icon={<PeopleIcon className="h-5 w-5" />} />
         <StatCard label="Logs today" value={summary.todayLogCount} icon={<LogsIcon className="h-5 w-5" />} />
@@ -92,11 +87,14 @@ export default async function DashboardPage() {
               </thead>
               <tbody>
                 {summary.devices.map((device) => (
-                  <tr key={device.id} className="border-b border-border last:border-0 hover:bg-background">
+                  <tr
+                    key={device.id}
+                    className={`border-b border-border last:border-0 ${needsAttention(device.health) ? "bg-danger-soft/40 hover:bg-danger-soft/60" : "hover:bg-background"}`}
+                  >
                     <td className="px-4 py-3 font-medium text-foreground">{device.name}</td>
                     <td className="px-4 py-3">
-                      <StatusPill tone={device.status === "online" ? "success" : device.status === "offline" ? "danger" : "neutral"}>
-                        {STATUS_LABEL[device.status]}
+                      <StatusPill tone={DEVICE_HEALTH[device.health].tone}>
+                        {DEVICE_HEALTH[device.health].label}
                       </StatusPill>
                     </td>
                     <td className="px-4 py-3 font-mono text-muted">{device.ipAddress}</td>

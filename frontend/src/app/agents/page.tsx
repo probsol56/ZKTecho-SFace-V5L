@@ -59,7 +59,12 @@ export default async function AgentsPage() {
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
                         <Avatar label={agent.name} />
-                        <span className="font-medium text-foreground">{agent.name}</span>
+                        <Link
+                          href={`/agents/${agent.id}`}
+                          className="font-medium text-foreground underline-offset-4 hover:underline"
+                        >
+                          {agent.name}
+                        </Link>
                       </div>
                     </td>
                     <td className="px-4 py-3 text-foreground">{agent.locationName}</td>
@@ -83,6 +88,13 @@ export default async function AgentsPage() {
                           title="No device at this location is set to connect through a Site Agent."
                         >
                           0
+                        </Link>
+                      ) : agent.devicesNeedingAttention > 0 ? (
+                        <Link
+                          href={`/agents/${agent.id}`}
+                          className="whitespace-nowrap text-danger underline underline-offset-4"
+                        >
+                          {agent.devicesNeedingAttention} of {agent.deviceCount} need attention
                         </Link>
                       ) : (
                         <span className="text-foreground">{agent.deviceCount}</span>

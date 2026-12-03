@@ -14,7 +14,15 @@ export type Device = {
   locationId: number;
   locationName: string;
   connectionType: DeviceConnectionType;
+  health: DeviceHealth;
+  // Reported by the Site Agent; always null for Direct and ADMS devices.
+  lastReachedAt: string | null;
+  lastErrorAt: string | null;
+  lastError: string | null;
 };
+
+// Mirrors the backend's DeviceHealthStatus (Services/DeviceHealth.cs).
+export type DeviceHealth = "Online" | "Stale" | "Unreachable" | "AgentOffline" | "Waiting" | "Manual";
 
 export type AgentStatus = "online" | "offline" | "never";
 
@@ -29,7 +37,32 @@ export type SiteAgent = {
   agentVersion: string | null;
   status: AgentStatus;
   deviceCount: number;
+  devicesNeedingAttention: number;
   openCommandCount: number;
+};
+
+export type SiteAgentDetail = {
+  agent: SiteAgent;
+  devices: Device[];
+};
+
+export type AgentCommandType = "DownloadLogs" | "SyncUsers";
+
+export type AgentCommandStatus = "Pending" | "Sent" | "Succeeded" | "Failed" | "Expired";
+
+export type AgentCommand = {
+  id: number;
+  type: AgentCommandType;
+  deviceId: number | null;
+  deviceName: string | null;
+  fromDate: string | null;
+  toDate: string | null;
+  status: AgentCommandStatus;
+  attempts: number;
+  createdAt: string;
+  sentAt: string | null;
+  completedAt: string | null;
+  resultMessage: string | null;
 };
 
 // The only response that carries an agent's API key. It is not stored server-side,
@@ -97,22 +130,20 @@ export type TemplateTransferOutcome = {
   error: string | null;
 };
 
-export type DeviceStatus = "online" | "offline" | "never";
-
 export type DeviceStatusSummary = {
   id: number;
   name: string;
   ipAddress: string;
   serialNumber: string | null;
   lastSyncedAt: string | null;
-  status: DeviceStatus;
+  health: DeviceHealth;
   todayLogCount: number;
 };
 
 export type DashboardSummary = {
   totalDevices: number;
   onlineDevices: number;
-  offlineDevices: number;
+  devicesNeedingAttention: number;
   totalEmployees: number;
   todayLogCount: number;
   unmatchedLogCount: number;
@@ -269,6 +300,14 @@ export function updateDevice(id: number, input: DeviceInput) {
 
 export function getAgents() {
   return apiFetch<SiteAgent[]>("/api/agents");
+}
+
+export function getAgent(id: number) {
+  return apiFetch<SiteAgentDetail>(`/api/agents/${id}`);
+}
+
+export function getAgentCommands(id: number, take = 20) {
+  return apiFetch<AgentCommand[]>(`/api/agents/${id}/commands?take=${take}`);
 }
 
 export function createAgent(input: { name: string; locationId: number }) {

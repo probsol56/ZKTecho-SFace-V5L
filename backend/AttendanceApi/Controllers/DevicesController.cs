@@ -25,7 +25,51 @@ public record DeviceResponse(
     DateTime? LastSyncedAt,
     int LocationId,
     string LocationName,
-    DeviceConnectionType ConnectionType);
+    DeviceConnectionType ConnectionType,
+    DeviceHealthStatus Health,
+    DateTime? LastReachedAt,
+    DateTime? LastErrorAt,
+    string? LastError);
+
+// Builds DeviceResponses with their health, for every endpoint that lists devices.
+public static class DeviceResponses
+{
+    public static async Task<List<DeviceResponse>> ListAsync(
+        AttendanceDbContext db, IQueryable<Device> devices, CancellationToken ct)
+    {
+        var rows = await devices
+            .AsNoTracking()
+            .OrderBy(d => d.Location!.Name)
+            .ThenBy(d => d.Name)
+            .Select(d => new { Device = d, LocationName = d.Location!.Name })
+            .ToListAsync(ct);
+
+        var agentSeen = await DeviceHealth.AgentLastSeenByLocationAsync(db, ct);
+        var now = DateTime.UtcNow;
+        return rows
+            .Select(r => From(r.Device, r.LocationName, agentSeen.GetValueOrDefault(r.Device.LocationId), now))
+            .ToList();
+    }
+
+    public static async Task<DeviceResponse> OneAsync(AttendanceDbContext db, Device device, CancellationToken ct)
+    {
+        var locationName = await db.Locations
+            .Where(l => l.Id == device.LocationId)
+            .Select(l => l.Name)
+            .FirstAsync(ct);
+        var agentSeen = await db.SiteAgents
+            .Where(a => a.LocationId == device.LocationId)
+            .MaxAsync(a => a.LastSeenAt, ct);
+
+        return From(device, locationName, agentSeen, DateTime.UtcNow);
+    }
+
+    private static DeviceResponse From(Device d, string locationName, DateTime? agentLastSeenAt, DateTime now) => new(
+        d.Id, d.Name, d.IpAddress, d.Port, d.SerialNumber, d.LastSyncedAt, d.LocationId, locationName,
+        d.ConnectionType, DeviceHealth.Evaluate(d, agentLastSeenAt, now),
+        d.ConnectionType == DeviceConnectionType.Agent ? DeviceHealth.LastAgentContact(d) : null,
+        d.LastErrorAt, d.LastError);
+}
 
 public record TransferTemplatesRequest(int SourceDeviceId, int TargetDeviceId, List<DeviceUserRecord> Employees);
 
@@ -45,16 +89,10 @@ public class DevicesController(
     public async Task<ActionResult<List<DeviceResponse>>> GetAll(
         [FromQuery] int? locationId, CancellationToken ct)
     {
-        var query = db.Devices.AsNoTracking();
+        var query = db.Devices.AsQueryable();
         if (locationId is not null) query = query.Where(d => d.LocationId == locationId);
 
-        return await query
-            .OrderBy(d => d.Location!.Name)
-            .ThenBy(d => d.Name)
-            .Select(d => new DeviceResponse(
-                d.Id, d.Name, d.IpAddress, d.Port, d.SerialNumber, d.LastSyncedAt, d.LocationId, d.Location!.Name,
-                d.ConnectionType))
-            .ToListAsync(ct);
+        return await DeviceResponses.ListAsync(db, query, ct);
     }
 
     [HttpPost]
@@ -118,17 +156,8 @@ public class DevicesController(
         return null;
     }
 
-    private async Task<DeviceResponse> ToResponseAsync(Device device, CancellationToken ct)
-    {
-        var locationName = await db.Locations
-            .Where(l => l.Id == device.LocationId)
-            .Select(l => l.Name)
-            .FirstAsync(ct);
-
-        return new DeviceResponse(
-            device.Id, device.Name, device.IpAddress, device.Port, device.SerialNumber,
-            device.LastSyncedAt, device.LocationId, locationName, device.ConnectionType);
-    }
+    private Task<DeviceResponse> ToResponseAsync(Device device, CancellationToken ct) =>
+        DeviceResponses.OneAsync(db, device, ct);
 
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id)

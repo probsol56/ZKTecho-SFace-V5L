@@ -31,8 +31,10 @@ public class ServerClient
         http.Timeout = TimeSpan.FromMinutes(2);
     }
 
-    public Task<HeartbeatResponse> HeartbeatAsync(string agentVersion, CancellationToken ct) =>
-        PostAsync<HeartbeatRequest, HeartbeatResponse>("api/agent/heartbeat", new HeartbeatRequest(agentVersion), ct);
+    public Task<HeartbeatResponse> HeartbeatAsync(
+        string agentVersion, List<DeviceHealthReport> deviceHealth, CancellationToken ct) =>
+        PostAsync<HeartbeatRequest, HeartbeatResponse>(
+            "api/agent/heartbeat", new HeartbeatRequest(agentVersion, deviceHealth), ct);
 
     public async Task<int> UploadUsersAsync(int deviceId, IReadOnlyList<DeviceUser> users, CancellationToken ct)
     {

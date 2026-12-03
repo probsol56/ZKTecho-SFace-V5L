@@ -177,6 +177,16 @@ namespace AttendanceApi.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("LastError")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("LastErrorAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("LastReachedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<DateTime?>("LastSyncedAt")
                         .HasColumnType("datetime2");
 

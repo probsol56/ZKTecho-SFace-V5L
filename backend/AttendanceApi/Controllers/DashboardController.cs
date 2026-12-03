@@ -11,36 +11,32 @@ public record DeviceStatusResponse(
     string IpAddress,
     string? SerialNumber,
     DateTime? LastSyncedAt,
-    string Status,
+    DeviceHealthStatus Health,
     int TodayLogCount);
 
 public record DashboardSummaryResponse(
     int TotalDevices,
     int OnlineDevices,
-    int OfflineDevices,
+    int DevicesNeedingAttention,
     int TotalEmployees,
     int TodayLogCount,
     int UnmatchedLogCount,
     List<DeviceStatusResponse> Devices);
 
-// Aggregates device connectivity and sync activity for the landing dashboard.
-// A device is considered "online" while its ADMS heartbeat/push traffic is
-// recent - terminals poll getrequest and push cdata roughly every 30s
-// (see AdmsController.Handshake's Delay=30 config), so anything older than
-// OnlineThreshold has missed several cycles.
+// Aggregates device health and today's sync activity for the landing dashboard.
+// Health comes from DeviceHealth, the same rule the Devices and Site agents pages use.
 [ApiController]
 [Route("api/[controller]")]
 public class DashboardController(AttendanceDbContext db) : ControllerBase
 {
-    private static readonly TimeSpan OnlineThreshold = TimeSpan.FromMinutes(2);
-
     [HttpGet("summary")]
     public async Task<ActionResult<DashboardSummaryResponse>> GetSummary(CancellationToken ct)
     {
         var now = DateTime.UtcNow;
         var (todayStart, todayEnd) = BusinessTime.UtcRange(BusinessTime.Today());
 
-        var devices = await db.Devices.OrderBy(d => d.Name).ToListAsync(ct);
+        var devices = await db.Devices.AsNoTracking().OrderBy(d => d.Name).ToListAsync(ct);
+        var agentSeen = await DeviceHealth.AgentLastSeenByLocationAsync(db, ct);
 
         var todayLogCountsByDevice = await db.AttendanceLogs
             .Where(l => l.Timestamp >= todayStart && l.Timestamp < todayEnd)
@@ -55,11 +51,10 @@ public class DashboardController(AttendanceDbContext db) : ControllerBase
                 d.IpAddress,
                 d.SerialNumber,
                 d.LastSyncedAt,
-                ResolveStatus(d.LastSyncedAt, now),
+                DeviceHealth.Evaluate(d, agentSeen.GetValueOrDefault(d.LocationId), now),
                 todayLogCountsByDevice.GetValueOrDefault(d.Id)))
             .ToList();
 
-        var onlineDevices = deviceStatuses.Count(d => d.Status == "online");
         var totalEmployees = await db.Employees.CountAsync(ct);
 
         // All-time, not just today: an unmatched punch is missing from someone's
@@ -68,17 +63,11 @@ public class DashboardController(AttendanceDbContext db) : ControllerBase
 
         return new DashboardSummaryResponse(
             TotalDevices: deviceStatuses.Count,
-            OnlineDevices: onlineDevices,
-            OfflineDevices: deviceStatuses.Count - onlineDevices,
+            OnlineDevices: deviceStatuses.Count(d => d.Health == DeviceHealthStatus.Online),
+            DevicesNeedingAttention: deviceStatuses.Count(d => DeviceHealth.NeedsAttention(d.Health)),
             TotalEmployees: totalEmployees,
             TodayLogCount: todayLogCountsByDevice.Values.Sum(),
             UnmatchedLogCount: unmatchedLogCount,
             Devices: deviceStatuses);
-    }
-
-    private static string ResolveStatus(DateTime? lastSyncedAt, DateTime now)
-    {
-        if (lastSyncedAt is null) return "never";
-        return now - lastSyncedAt.Value <= OnlineThreshold ? "online" : "offline";
     }
 }
