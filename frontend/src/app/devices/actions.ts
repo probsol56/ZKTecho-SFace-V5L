@@ -2,7 +2,19 @@
 
 import { revalidatePath } from "next/cache";
 import { type ActionResult, toActionError } from "@/lib/action-result";
-import { createDevice, type DeviceInput, deleteDevice, syncDevice, updateDevice } from "@/lib/api";
+import {
+  createDevice,
+  DEVICE_CONNECTION_TYPES,
+  type DeviceConnectionType,
+  type DeviceInput,
+  deleteDevice,
+  syncDevice,
+  updateDevice,
+} from "@/lib/api";
+
+function isConnectionType(value: string): value is DeviceConnectionType {
+  return (DEVICE_CONNECTION_TYPES as readonly string[]).includes(value);
+}
 
 type ParsedDevice = { ok: true; input: DeviceInput } | { ok: false; error: string };
 
@@ -12,13 +24,20 @@ function parseDeviceFormData(formData: FormData): ParsedDevice {
   const port = Number(formData.get("port") ?? 4370);
   const serialNumber = String(formData.get("serialNumber") ?? "").trim();
   const locationId = Number(formData.get("locationId") ?? 0);
+  const connectionType = String(formData.get("connectionType") ?? "");
 
   if (!name || !ipAddress) return { ok: false, error: "Name and IP address are required." };
   if (!Number.isInteger(locationId) || locationId <= 0) {
     return { ok: false, error: "Choose a location for this device." };
   }
+  if (!isConnectionType(connectionType)) {
+    return { ok: false, error: "Choose how this device connects." };
+  }
 
-  return { ok: true, input: { name, ipAddress, port, serialNumber: serialNumber || undefined, locationId } };
+  return {
+    ok: true,
+    input: { name, ipAddress, port, serialNumber: serialNumber || undefined, locationId, connectionType },
+  };
 }
 
 async function saveDevice(id: number | null, formData: FormData): Promise<ActionResult> {
@@ -37,6 +56,7 @@ async function saveDevice(id: number | null, formData: FormData): Promise<Action
 
   revalidatePath("/devices");
   revalidatePath("/locations");
+  revalidatePath("/agents");
   return { ok: true };
 }
 

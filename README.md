@@ -15,8 +15,8 @@ Attendance tracking for ZKTeco biometric terminals. Pulls users and attendance l
 
 ```
 backend/AttendanceApi/    .NET 10 Web API
-  Controllers/             Adms (ADMS push, no zkemkeeper), Devices (zkemkeeper pull), Locations, Employees, AttendanceLogs, Dashboard
-  Services/                DeviceSyncService, ZkemkeeperDeviceClient (COM pull path only)
+  Controllers/             Adms (ADMS push, no zkemkeeper), Devices (zkemkeeper pull), Agent (Site Agent API, API-key auth), Agents (agent admin), Locations, Employees, AttendanceLogs, Dashboard
+  Services/                DeviceSyncService, AgentCommandService, AgentAuthentication, ZkemkeeperDeviceClient (COM pull path only)
   Models/                  Location, Device, Employee, AttendanceLog (EF entities)
   Data/                    AttendanceDbContext
   Migrations/              EF Core migrations (source of truth for schema)
@@ -98,6 +98,32 @@ recomputes the affected days. A punch's identity is `(DeviceId, DeviceUserId, Ti
 
 `AttendanceLogs` has a filtered index, so any manual SQL that writes to it needs
 `SET QUOTED_IDENTIFIER ON` (EF and SqlClient set this by default; `sqlcmd` needs `-I`).
+
+## Site Agent API
+
+Sites are on their own networks, so the server cannot reach their devices. A **Site Agent**
+(a Windows service on a PC at the site) reads them on the LAN and calls this API - outbound
+only, no ports opened at the site. Each device has a **connection type**: `Direct` (this
+server connects via zkemkeeper - the old `/sync`), `Agent` (read by the site's agent), or
+`Adms` (the device pushes to `/iclock`). An agent only ever sees and writes `Agent` devices
+at its own location.
+
+Agents are created on the **Site agents** page, which shows the API key once. Only its
+SHA-256 hash is stored; a lost key is replaced with *Rotate key*, which cuts the old one off
+immediately. Every call sends `Authorization: Bearer <key>` and updates the agent's
+last-seen time (online = seen within 2 minutes).
+
+| Call | Purpose |
+|---|---|
+| `POST /api/agent/heartbeat` `{agentVersion}` | Every minute. Returns server time and the devices to read. |
+| `POST /api/agent/users` `{deviceId, users[]}` | Upload a device's user list (max 5000). |
+| `POST /api/agent/punches` `{deviceId, punches[]}` | Upload punches (max 5000). `localTime` is the device's wall clock, no offset; the server converts it. Punches over a day in the future are rejected. |
+| `GET /api/agent/commands` | Work to do now: `DownloadLogs` (device, from/to dates) or `SyncUsers`. |
+| `POST /api/agent/commands/{id}/result` `{success, message}` | Report a command's outcome. The first report wins. |
+
+A command the agent takes but never reports on is re-sent after 10 minutes, and expires
+after 3 deliveries. Commands are queued with `POST /api/agents/{id}/commands`; a download
+covers at most 31 days and cannot end in the future.
 
 ## Daily attendance
 

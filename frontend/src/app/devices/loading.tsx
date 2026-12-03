@@ -7,7 +7,7 @@ export default function DevicesLoading() {
     <div className="flex flex-col gap-8">
       <PageHeader title="Devices" description="Manage the biometric terminals synced into this system." />
       <Card>
-        <TableSkeleton columns={6} rows={4} />
+        <TableSkeleton columns={7} rows={4} />
       </Card>
       <Card className="max-w-md p-6">
         <Skeleton className="h-4 w-32" />

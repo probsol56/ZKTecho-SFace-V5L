@@ -14,8 +14,8 @@ Attendance tracking for ZKTeco biometric terminals: pulls users/logs from device
 
 ```
 backend/AttendanceApi/    .NET 10 Web API
-  Controllers/             Adms (device-initiated push over plain HTTP, no zkemkeeper), Devices (server-initiated pull via zkemkeeper), Locations, Employees, AttendanceLogs
-  Services/                DeviceSyncService, ZkemkeeperDeviceClient (COM pull path only)
+  Controllers/             Adms (device-initiated push over plain HTTP, no zkemkeeper), Devices (server-initiated pull via zkemkeeper), Agent (Site Agent API, API-key auth), Agents (agent admin), Locations, Employees, AttendanceLogs
+  Services/                DeviceSyncService, AgentCommandService, AgentAuthentication, ZkemkeeperDeviceClient (COM pull path only)
   Models/                  Location, Device, Employee, AttendanceLog (EF entities)
   Data/                    AttendanceDbContext
   Migrations/              EF Core migrations (source of truth for schema)

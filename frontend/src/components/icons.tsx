@@ -134,3 +134,13 @@ export function LocationIcon({ className }: IconProps) {
     </svg>
   );
 }
+
+export function AgentIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className={className} aria-hidden="true">
+      <rect x="3.5" y="4" width="17" height="6" rx="1.25" />
+      <rect x="3.5" y="14" width="17" height="6" rx="1.25" />
+      <path strokeLinecap="round" d="M7 7h.01M7 17h.01M11 7h6M11 17h6" />
+    </svg>
+  );
+}

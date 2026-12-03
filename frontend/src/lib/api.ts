@@ -1,5 +1,9 @@
 export const API_BASE_URL = process.env.API_BASE_URL ?? "http://localhost:5098";
 
+// How a device's punches reach the server. Mirrors the backend's DeviceConnectionType.
+export const DEVICE_CONNECTION_TYPES = ["Direct", "Agent", "Adms"] as const;
+export type DeviceConnectionType = (typeof DEVICE_CONNECTION_TYPES)[number];
+
 export type Device = {
   id: number;
   name: string;
@@ -9,6 +13,30 @@ export type Device = {
   lastSyncedAt: string | null;
   locationId: number;
   locationName: string;
+  connectionType: DeviceConnectionType;
+};
+
+export type AgentStatus = "online" | "offline" | "never";
+
+export type SiteAgent = {
+  id: number;
+  name: string;
+  locationId: number;
+  locationName: string;
+  keyPrefix: string;
+  createdAt: string;
+  lastSeenAt: string | null;
+  agentVersion: string | null;
+  status: AgentStatus;
+  deviceCount: number;
+  openCommandCount: number;
+};
+
+// The only response that carries an agent's API key. It is not stored server-side,
+// so it must be shown to the operator once and never persisted on this side either.
+export type AgentKeyResult = {
+  agent: SiteAgent;
+  apiKey: string;
 };
 
 export type Location = {
@@ -228,6 +256,7 @@ export type DeviceInput = {
   port: number;
   serialNumber?: string;
   locationId: number;
+  connectionType: DeviceConnectionType;
 };
 
 export function createDevice(input: DeviceInput) {
@@ -236,6 +265,22 @@ export function createDevice(input: DeviceInput) {
 
 export function updateDevice(id: number, input: DeviceInput) {
   return apiFetch<Device>(`/api/devices/${id}`, { method: "PUT", body: JSON.stringify(input) });
+}
+
+export function getAgents() {
+  return apiFetch<SiteAgent[]>("/api/agents");
+}
+
+export function createAgent(input: { name: string; locationId: number }) {
+  return apiFetch<AgentKeyResult>("/api/agents", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function rotateAgentKey(id: number) {
+  return apiFetch<AgentKeyResult>(`/api/agents/${id}/rotate-key`, { method: "POST" });
+}
+
+export function deleteAgent(id: number) {
+  return apiFetch<void>(`/api/agents/${id}`, { method: "DELETE" });
 }
 
 export type LocationInput = { name: string; address: string | null };

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getDashboardSummary } from "@/lib/api";
 import type { DeviceStatus } from "@/lib/api";
+import { formatRelativeTime } from "@/lib/relative-time";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -17,22 +18,6 @@ const STATUS_LABEL: Record<DeviceStatus, string> = {
   never: "Never synced",
 };
 
-function formatRelativeTime(iso: string | null): string {
-  if (!iso) return "Never";
-
-  const diffMs = Date.now() - new Date(iso).getTime();
-  const diffSec = Math.round(diffMs / 1000);
-  if (diffSec < 60) return "Just now";
-
-  const diffMin = Math.round(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-
-  const diffHour = Math.round(diffMin / 60);
-  if (diffHour < 24) return `${diffHour}h ago`;
-
-  const diffDay = Math.round(diffHour / 24);
-  return `${diffDay}d ago`;
-}
 
 export default async function DashboardPage() {
   const summary = await getDashboardSummary();

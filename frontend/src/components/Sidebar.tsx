@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { BrandMark } from "./BrandMark";
 import {
+  AgentIcon,
   CalendarIcon,
   CloseIcon,
   DeviceIcon,
@@ -21,6 +22,7 @@ const links = [
   { href: "/", label: "Dashboard", Icon: PulseIcon },
   { href: "/locations", label: "Locations", Icon: LocationIcon },
   { href: "/devices", label: "Devices", Icon: DeviceIcon },
+  { href: "/agents", label: "Site agents", Icon: AgentIcon },
   { href: "/attendance", label: "Daily attendance", Icon: CalendarIcon },
   { href: "/logs", label: "Attendance logs", Icon: LogsIcon },
   { href: "/employees", label: "Employees", Icon: PeopleIcon },

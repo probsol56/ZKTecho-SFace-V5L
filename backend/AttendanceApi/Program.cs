@@ -14,7 +14,16 @@ builder.Services.AddScoped<IZkDeviceClient, ZkemkeeperDeviceClient>();
 builder.Services.AddScoped<DeviceSyncService>();
 builder.Services.AddScoped<DeviceTemplateTransferService>();
 builder.Services.AddScoped<AttendanceDayService>();
+builder.Services.AddScoped<AgentCommandService>();
 builder.Services.AddHostedService<DailyAttendanceFinalizerService>();
+
+// Only Site Agents authenticate today, so this is not a default scheme: endpoints
+// opt in with [Authorize(AuthenticationSchemes = AgentClaims.Scheme)], and every
+// other endpoint behaves exactly as before.
+builder.Services
+    .AddAuthentication()
+    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, AgentAuthenticationHandler>(
+        AgentClaims.Scheme, _ => { });
 
 var app = builder.Build();
 
@@ -32,6 +41,7 @@ if (app.Environment.IsDevelopment())
 app.UseWhen(
     context => !context.Request.Path.StartsWithSegments("/iclock"),
     branch => branch.UseHttpsRedirection());
+app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 

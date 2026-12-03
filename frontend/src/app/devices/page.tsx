@@ -1,4 +1,5 @@
 import { getDevices, getLocations, type LocationOption } from "@/lib/api";
+import { CONNECTION_LABELS, canSyncFromServer } from "@/lib/device-connection";
 import { Avatar } from "@/components/ui/Avatar";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -36,6 +37,7 @@ export default async function DevicesPage() {
                 <tr className="border-b border-border-strong text-left text-xs font-medium tracking-wide text-muted uppercase">
                   <th className="px-4 py-3">Name</th>
                   <th className="px-4 py-3">Location</th>
+                  <th className="px-4 py-3">Connection</th>
                   <th className="px-4 py-3">IP address</th>
                   <th className="px-4 py-3">Port</th>
                   <th className="px-4 py-3">Last synced</th>
@@ -54,6 +56,7 @@ export default async function DevicesPage() {
                       </div>
                     </td>
                     <td className="px-4 py-3 text-foreground">{device.locationName}</td>
+                    <td className="px-4 py-3 text-muted">{CONNECTION_LABELS[device.connectionType].label}</td>
                     <td className="px-4 py-3 font-mono text-muted">{device.ipAddress}</td>
                     <td className="px-4 py-3 font-mono text-muted">{device.port}</td>
                     <td className="px-4 py-3">
@@ -65,7 +68,7 @@ export default async function DevicesPage() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-2">
-                        <SyncButton deviceId={device.id} />
+                        {canSyncFromServer(device.connectionType) && <SyncButton deviceId={device.id} />}
                         <EditDeviceButton device={device} locations={locations} />
                         <DeleteDeviceButton deviceId={device.id} deviceName={device.name} />
                       </div>

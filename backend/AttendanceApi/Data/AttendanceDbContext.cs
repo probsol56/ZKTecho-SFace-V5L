@@ -12,6 +12,8 @@ public class AttendanceDbContext(DbContextOptions<AttendanceDbContext> options) 
     public DbSet<WorkSchedule> WorkSchedules => Set<WorkSchedule>();
     public DbSet<DailyAttendance> DailyAttendance => Set<DailyAttendance>();
     public DbSet<Location> Locations => Set<Location>();
+    public DbSet<SiteAgent> SiteAgents => Set<SiteAgent>();
+    public DbSet<AgentCommand> AgentCommands => Set<AgentCommand>();
 
     // Every DateTime in this model is a UTC instant. SQL Server's datetime2 stores no
     // offset, so values read back as DateTimeKind.Unspecified - and serialize to JSON
@@ -39,6 +41,38 @@ public class AttendanceDbContext(DbContextOptions<AttendanceDbContext> options) 
             // Operators rename it rather than delete it; the seed value is frozen for
             // the same reason as WorkSchedule's below.
             entity.HasData(new Location { Id = Location.DefaultId, Name = "Default" });
+        });
+
+        modelBuilder.Entity<SiteAgent>(entity =>
+        {
+            // Every agent request is authenticated by looking its key's hash up here.
+            entity.HasIndex(a => a.ApiKeyHash).IsUnique();
+            entity.Property(a => a.ApiKeyHash).HasMaxLength(64);
+            entity.Property(a => a.KeyPrefix).HasMaxLength(16);
+            entity.Property(a => a.Name).HasMaxLength(100);
+            entity.Property(a => a.AgentVersion).HasMaxLength(50);
+
+            entity.HasOne(a => a.Location)
+                .WithMany()
+                .HasForeignKey(a => a.LocationId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AgentCommand>(entity =>
+        {
+            // The poll query: this agent's commands that still need delivering.
+            entity.HasIndex(c => new { c.SiteAgentId, c.Status });
+            entity.Property(c => c.ResultMessage).HasMaxLength(1000);
+
+            // Commands are only meaningful for the agent/device they were queued for.
+            entity.HasOne(c => c.SiteAgent)
+                .WithMany()
+                .HasForeignKey(c => c.SiteAgentId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(c => c.Device)
+                .WithMany()
+                .HasForeignKey(c => c.DeviceId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<Device>(entity =>

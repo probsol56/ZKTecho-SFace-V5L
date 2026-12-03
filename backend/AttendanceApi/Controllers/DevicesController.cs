@@ -8,7 +8,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AttendanceApi.Controllers;
 
-public record SaveDeviceRequest(string Name, string IpAddress, int Port, string? SerialNumber, int LocationId);
+public record SaveDeviceRequest(
+    string Name,
+    string IpAddress,
+    int Port,
+    string? SerialNumber,
+    int LocationId,
+    DeviceConnectionType? ConnectionType);
 
 public record DeviceResponse(
     int Id,
@@ -18,7 +24,8 @@ public record DeviceResponse(
     string? SerialNumber,
     DateTime? LastSyncedAt,
     int LocationId,
-    string LocationName);
+    string LocationName,
+    DeviceConnectionType ConnectionType);
 
 public record TransferTemplatesRequest(int SourceDeviceId, int TargetDeviceId, List<DeviceUserRecord> Employees);
 
@@ -45,7 +52,8 @@ public class DevicesController(
             .OrderBy(d => d.Location!.Name)
             .ThenBy(d => d.Name)
             .Select(d => new DeviceResponse(
-                d.Id, d.Name, d.IpAddress, d.Port, d.SerialNumber, d.LastSyncedAt, d.LocationId, d.Location!.Name))
+                d.Id, d.Name, d.IpAddress, d.Port, d.SerialNumber, d.LastSyncedAt, d.LocationId, d.Location!.Name,
+                d.ConnectionType))
             .ToListAsync(ct);
     }
 
@@ -62,6 +70,7 @@ public class DevicesController(
             Port = request.Port == 0 ? 4370 : request.Port,
             SerialNumber = request.SerialNumber,
             LocationId = request.LocationId,
+            ConnectionType = request.ConnectionType ?? DeviceConnectionType.Direct,
         };
         db.Devices.Add(device);
         await db.SaveChangesAsync(ct);
@@ -84,6 +93,7 @@ public class DevicesController(
         device.Port = request.Port == 0 ? 4370 : request.Port;
         device.SerialNumber = request.SerialNumber;
         device.LocationId = request.LocationId;
+        device.ConnectionType = request.ConnectionType ?? device.ConnectionType;
         await db.SaveChangesAsync(ct);
         return Ok(await ToResponseAsync(device, ct));
     }
@@ -93,6 +103,11 @@ public class DevicesController(
         if (string.IsNullOrWhiteSpace(request.Name) || string.IsNullOrWhiteSpace(request.IpAddress))
         {
             return BadRequest("Name and IP address are required.");
+        }
+
+        if (request.ConnectionType is { } type && !Enum.IsDefined(type))
+        {
+            return BadRequest("Unknown connection type.");
         }
 
         if (!await db.Locations.AnyAsync(l => l.Id == request.LocationId, ct))
@@ -112,7 +127,7 @@ public class DevicesController(
 
         return new DeviceResponse(
             device.Id, device.Name, device.IpAddress, device.Port, device.SerialNumber,
-            device.LastSyncedAt, device.LocationId, locationName);
+            device.LastSyncedAt, device.LocationId, locationName, device.ConnectionType);
     }
 
     [HttpDelete("{id:int}")]

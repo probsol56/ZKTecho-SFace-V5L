@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import type { Device, LocationOption } from "@/lib/api";
+import { DEVICE_CONNECTION_TYPES, type Device, type DeviceConnectionType, type LocationOption } from "@/lib/api";
+import { CONNECTION_LABELS, DEFAULT_CONNECTION_TYPE } from "@/lib/device-connection";
 import { Modal } from "@/components/ui/Modal";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { addDeviceAction, updateDeviceAction } from "./actions";
@@ -22,6 +23,9 @@ export function DeviceFormModal({
   locations: LocationOption[];
 }) {
   const [error, setError] = useState<string | null>(null);
+  const [connectionType, setConnectionType] = useState<DeviceConnectionType>(
+    device?.connectionType ?? DEFAULT_CONNECTION_TYPE,
+  );
   const isEditing = device !== undefined;
   // With a single location there is nothing to choose, so preselect it.
   const defaultLocationId = device?.locationId ?? (locations.length === 1 ? locations[0]?.id : undefined);
@@ -77,6 +81,29 @@ export function DeviceFormModal({
             </select>
           </label>
         )}
+        <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground">
+          Connection
+          <select
+            name="connectionType"
+            required
+            value={connectionType}
+            onChange={(e) => {
+              const next = DEVICE_CONNECTION_TYPES.find((t) => t === e.target.value);
+              if (next) setConnectionType(next);
+            }}
+            aria-describedby="connection-hint"
+            className={inputClasses}
+          >
+            {DEVICE_CONNECTION_TYPES.map((type) => (
+              <option key={type} value={type}>
+                {CONNECTION_LABELS[type].label}
+              </option>
+            ))}
+          </select>
+          <span id="connection-hint" className="text-xs font-normal text-muted">
+            {CONNECTION_LABELS[connectionType].hint}
+          </span>
+        </label>
         <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground">
           IP address
           <input
