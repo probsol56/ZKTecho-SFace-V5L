@@ -174,9 +174,9 @@ public class AttendanceDayService(AttendanceDbContext db, ILogger<AttendanceDayS
     }
 
     // Bucketing happens here rather than in SQL on purpose: any expression over
-    // "Timestamp" (AT TIME ZONE, date_trunc) rules out the plain index on it, and
-    // date_trunc against timestamptz silently resolves using the connection's session
-    // TimeZone. Keeping one timezone authority in C# is worth the round trip.
+    // Timestamp (AT TIME ZONE, CAST AS date) rules out the plain index on it, and SQL
+    // Server's AT TIME ZONE only knows Windows zone names. Keeping one timezone
+    // authority in C# is worth the round trip.
     private async Task<Dictionary<AttendanceDayKey, List<DateTime>>> LoadPunchesAsync(
         DateOnly from, DateOnly to, IReadOnlyCollection<int>? employeeIds, CancellationToken ct)
     {
@@ -236,21 +236,29 @@ public class AttendanceDayService(AttendanceDbContext db, ILogger<AttendanceDayS
     // EF has no upsert. ExecuteUpdate-then-insert-if-zero races (two writers both see
     // zero rows) and retrying a failed SaveChanges leaves the change tracker dirty, so
     // use the database primitive against the (EmployeeId, WorkDate) unique index.
+    // HOLDLOCK is required: a bare MERGE takes no key-range lock between its match and
+    // its insert, so two concurrent upserts of a new key can both try to insert.
+    //
+    // The datetime2 parameters are written as-is (raw SQL bypasses the model's UTC
+    // converter); every caller already passes UTC instants.
     private Task<int> UpsertAsync(DailyAttendance row, CancellationToken ct) =>
         db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "DailyAttendance"
-                ("EmployeeId", "WorkDate", "Status", "CheckInAt", "CheckOutAt",
-                 "WorkedMinutes", "LateMinutes", "PunchCount", "ComputedAt")
+            MERGE [DailyAttendance] WITH (HOLDLOCK) AS target
+            USING (SELECT {row.EmployeeId} AS [EmployeeId], {row.WorkDate} AS [WorkDate]) AS source
+                ON target.[EmployeeId] = source.[EmployeeId] AND target.[WorkDate] = source.[WorkDate]
+            WHEN MATCHED THEN UPDATE SET
+                [Status]        = {(int)row.Status},
+                [CheckInAt]     = {row.CheckInAt},
+                [CheckOutAt]    = {row.CheckOutAt},
+                [WorkedMinutes] = {row.WorkedMinutes},
+                [LateMinutes]   = {row.LateMinutes},
+                [PunchCount]    = {row.PunchCount},
+                [ComputedAt]    = {row.ComputedAt}
+            WHEN NOT MATCHED THEN INSERT
+                ([EmployeeId], [WorkDate], [Status], [CheckInAt], [CheckOutAt],
+                 [WorkedMinutes], [LateMinutes], [PunchCount], [ComputedAt])
             VALUES ({row.EmployeeId}, {row.WorkDate}, {(int)row.Status}, {row.CheckInAt}, {row.CheckOutAt},
-                    {row.WorkedMinutes}, {row.LateMinutes}, {row.PunchCount}, {row.ComputedAt})
-            ON CONFLICT ("EmployeeId", "WorkDate") DO UPDATE SET
-                "Status"        = EXCLUDED."Status",
-                "CheckInAt"     = EXCLUDED."CheckInAt",
-                "CheckOutAt"    = EXCLUDED."CheckOutAt",
-                "WorkedMinutes" = EXCLUDED."WorkedMinutes",
-                "LateMinutes"   = EXCLUDED."LateMinutes",
-                "PunchCount"    = EXCLUDED."PunchCount",
-                "ComputedAt"    = EXCLUDED."ComputedAt"
+                    {row.WorkedMinutes}, {row.LateMinutes}, {row.PunchCount}, {row.ComputedAt});
             """, ct);
 
     private static DailyAttendance AbsentRow(int employeeId, DateOnly date) => new()

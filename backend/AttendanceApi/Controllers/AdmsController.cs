@@ -82,7 +82,7 @@ public class AdmsController(AttendanceDbContext db, DeviceSyncService syncServic
 
             case "OPERLOG":
                 var users = ParseUserRecords(body);
-                var upserted = await syncService.UpsertEmployeesAsync(users, ct);
+                var upserted = await syncService.UpsertEmployeesAsync(device.LocationId, users, ct);
                 logger.LogInformation(
                     "ADMS OPERLOG push from {DeviceName} ({SerialNumber}): {Upserted} users",
                     device.Name, serialNumber, upserted);

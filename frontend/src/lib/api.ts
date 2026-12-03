@@ -7,7 +7,20 @@ export type Device = {
   port: number;
   serialNumber: string | null;
   lastSyncedAt: string | null;
+  locationId: number;
+  locationName: string;
 };
+
+export type Location = {
+  id: number;
+  name: string;
+  address: string | null;
+  deviceCount: number;
+  employeeCount: number;
+};
+
+// What a picker or filter needs - plain data, safe to pass to client components.
+export type LocationOption = Pick<Location, "id" | "name">;
 
 export type Employee = {
   id: number;
@@ -17,6 +30,8 @@ export type Employee = {
   role: number;
   isActive: boolean;
   joinDate: string | null;
+  locationId: number;
+  locationName: string;
 };
 
 export type AttendanceLogEntry = {
@@ -168,11 +183,13 @@ export type RecomputeResult = {
 
 export class ApiError extends Error {
   readonly status: number;
+  readonly body: string;
 
   constructor(status: number, statusText: string, body: string) {
     super(`API request failed: ${status} ${statusText} ${body}`);
     this.name = "ApiError";
     this.status = status;
+    this.body = body;
   }
 }
 
@@ -200,12 +217,38 @@ export function getDashboardSummary() {
   return apiFetch<DashboardSummary>("/api/dashboard/summary");
 }
 
-export function createDevice(input: { name: string; ipAddress: string; port: number; serialNumber?: string }) {
+export type DeviceInput = {
+  name: string;
+  ipAddress: string;
+  port: number;
+  serialNumber?: string;
+  locationId: number;
+};
+
+export function createDevice(input: DeviceInput) {
   return apiFetch<Device>("/api/devices", { method: "POST", body: JSON.stringify(input) });
 }
 
-export function updateDevice(id: number, input: { name: string; ipAddress: string; port: number; serialNumber?: string }) {
+export function updateDevice(id: number, input: DeviceInput) {
   return apiFetch<Device>(`/api/devices/${id}`, { method: "PUT", body: JSON.stringify(input) });
+}
+
+export type LocationInput = { name: string; address: string | null };
+
+export function getLocations() {
+  return apiFetch<Location[]>("/api/locations");
+}
+
+export function createLocation(input: LocationInput) {
+  return apiFetch<Location>("/api/locations", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function updateLocation(id: number, input: LocationInput) {
+  return apiFetch<Location>(`/api/locations/${id}`, { method: "PUT", body: JSON.stringify(input) });
+}
+
+export function deleteLocation(id: number) {
+  return apiFetch<void>(`/api/locations/${id}`, { method: "DELETE" });
 }
 
 export function deleteDevice(id: number) {
@@ -220,8 +263,9 @@ export function getDeviceLiveUsers(deviceId: number) {
   return apiFetch<DeviceUser[]>(`/api/devices/${deviceId}/live-users`);
 }
 
-export function getEmployees(params: { page?: number; pageSize?: number } = {}) {
+export function getEmployees(params: { locationId?: number; page?: number; pageSize?: number } = {}) {
   const query = new URLSearchParams();
+  if (params.locationId) query.set("locationId", String(params.locationId));
   if (params.page) query.set("page", String(params.page));
   if (params.pageSize) query.set("pageSize", String(params.pageSize));
 

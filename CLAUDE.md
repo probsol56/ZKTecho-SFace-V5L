@@ -4,7 +4,7 @@ Attendance tracking for ZKTeco biometric terminals: pulls users/logs from device
 
 ## Stack
 
-- **Database:** PostgreSQL, plain EF Core (Npgsql) — no RLS/multi-tenancy, no Supabase.
+- **Database:** Microsoft SQL Server, plain EF Core (`Microsoft.EntityFrameworkCore.SqlServer`) — no RLS/multi-tenancy, no Supabase. All `DateTime`s are UTC; a convention in `AttendanceDbContext` re-stamps `datetime2` reads as `DateTimeKind.Utc` — don't bypass it. Raw SQL (the `MERGE` upsert in `AttendanceDayService`) uses T-SQL.
 - **Backend:** .NET 10 Web API (`AttendanceApi`) — Controllers → Services → EF Core, no CQRS/MediatR layering.
 - **Device integration:** ZKTeco `zkemkeeper.dll` COM SDK (`Services/ZkemkeeperDeviceClient.cs`, `ComInterop/`). This forces `<PlatformTarget>x86</PlatformTarget>` in the csproj — the API must run as a 32-bit process, and `zkemkeeper.dll` must be registered (`regsvr32`) on any machine that runs it.
 - **Frontend:** Next.js 16 App Router + React 19 + Tailwind 4. Plain `fetch`-based API client (`frontend/src/lib/api.ts`) talking to the backend over HTTP; Server Actions for mutations (see `frontend/src/app/devices/actions.ts`). No client-side state library — the app is small enough not to need one.
@@ -14,9 +14,9 @@ Attendance tracking for ZKTeco biometric terminals: pulls users/logs from device
 
 ```
 backend/AttendanceApi/    .NET 10 Web API
-  Controllers/             Adms (device-initiated push over plain HTTP, no zkemkeeper), Devices (server-initiated pull via zkemkeeper), Employees, AttendanceLogs
+  Controllers/             Adms (device-initiated push over plain HTTP, no zkemkeeper), Devices (server-initiated pull via zkemkeeper), Locations, Employees, AttendanceLogs
   Services/                DeviceSyncService, ZkemkeeperDeviceClient (COM pull path only)
-  Models/                  Device, Employee, AttendanceLog (EF entities)
+  Models/                  Location, Device, Employee, AttendanceLog (EF entities)
   Data/                    AttendanceDbContext
   Migrations/              EF Core migrations (source of truth for schema)
   ComInterop/               Interop.zkemkeeper.dll (generated COM shim, do not hand-edit)

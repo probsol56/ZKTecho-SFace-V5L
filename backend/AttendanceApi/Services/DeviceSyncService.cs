@@ -20,7 +20,7 @@ public class DeviceSyncService(
             ?? throw new KeyNotFoundException($"Device {deviceId} not found");
 
         var users = await deviceClient.GetUsersAsync(device.IpAddress, device.Port);
-        var usersUpserted = await UpsertEmployeesAsync(users, ct);
+        var usersUpserted = await UpsertEmployeesAsync(device.LocationId, users, ct);
 
         var logs = await deviceClient.GetAttendanceLogsAsync(device.IpAddress, device.Port);
         var insert = await InsertNewLogsAsync(device, logs, ct);
@@ -35,13 +35,16 @@ public class DeviceSyncService(
         return new SyncResult(usersUpserted, insert.InsertedCount);
     }
 
-    public async Task<int> UpsertEmployeesAsync(IReadOnlyList<DeviceUserRecord> users, CancellationToken ct)
+    // Device user IDs are only unique within a location, so every lookup is scoped to
+    // the location of the device the users came from.
+    public async Task<int> UpsertEmployeesAsync(
+        int locationId, IReadOnlyList<DeviceUserRecord> users, CancellationToken ct)
     {
         if (users.Count == 0) return 0;
 
         var deviceUserIds = users.Select(u => u.DeviceUserId).ToList();
         var existing = await db.Employees
-            .Where(e => deviceUserIds.Contains(e.DeviceUserId))
+            .Where(e => e.LocationId == locationId && deviceUserIds.Contains(e.DeviceUserId))
             .ToDictionaryAsync(e => e.DeviceUserId, ct);
 
         foreach (var user in users)
@@ -56,6 +59,7 @@ public class DeviceSyncService(
             {
                 db.Employees.Add(new Employee
                 {
+                    LocationId = locationId,
                     DeviceUserId = user.DeviceUserId,
                     Name = user.Name,
                     CardNumber = user.CardNumber,
@@ -77,7 +81,7 @@ public class DeviceSyncService(
 
         var deviceUserIds = logs.Select(l => l.DeviceUserId).Distinct().ToList();
         var employeeIdsByDeviceUserId = await db.Employees
-            .Where(e => deviceUserIds.Contains(e.DeviceUserId))
+            .Where(e => e.LocationId == device.LocationId && deviceUserIds.Contains(e.DeviceUserId))
             .ToDictionaryAsync(e => e.DeviceUserId, e => e.Id, ct);
 
         var earliestTimestamp = logs.Min(l => l.Timestamp);

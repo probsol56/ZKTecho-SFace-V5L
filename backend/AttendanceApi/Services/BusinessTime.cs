@@ -1,7 +1,7 @@
 namespace AttendanceApi.Services;
 
 // Single authority for "what day is it" in this system. Punches are stored as UTC
-// timestamptz, but every business rule (office hours, late grace, daily rollups)
+// datetime2, but every business rule (office hours, late grace, daily rollups)
 // is expressed in Dhaka wall-clock time, so all bucketing must go through here.
 public static class BusinessTime
 {
@@ -30,8 +30,8 @@ public static class BusinessTime
         return TimeZoneInfo.ConvertTimeToUtc(local, Zone);
     }
 
-    // Half-open [start, end). Never build closed intervals against timestamptz -
-    // its microsecond resolution rounds 23:59:59.9999999 up to the next midnight.
+    // Half-open [start, end). Never build closed intervals like 23:59:59.9999999 -
+    // they depend on the column's precision, and a coarser one rounds up to midnight.
     public static (DateTime StartUtc, DateTime EndUtc) UtcRange(DateOnly from, DateOnly toInclusive) =>
         (ToUtc(from, TimeOnly.MinValue), ToUtc(toInclusive.AddDays(1), TimeOnly.MinValue));
 

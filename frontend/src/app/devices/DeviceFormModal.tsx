@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import type { Device } from "@/lib/api";
+import Link from "next/link";
+import type { Device, LocationOption } from "@/lib/api";
 import { Modal } from "@/components/ui/Modal";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { addDeviceAction, updateDeviceAction } from "./actions";
@@ -13,13 +14,17 @@ export function DeviceFormModal({
   open,
   onClose,
   device,
+  locations,
 }: {
   open: boolean;
   onClose: () => void;
   device?: Device;
+  locations: LocationOption[];
 }) {
   const [error, setError] = useState<string | null>(null);
   const isEditing = device !== undefined;
+  // With a single location there is nothing to choose, so preselect it.
+  const defaultLocationId = device?.locationId ?? (locations.length === 1 ? locations[0]?.id : undefined);
 
   const handleClose = () => {
     setError(null);
@@ -28,15 +33,11 @@ export function DeviceFormModal({
 
   const handleSubmit = async (formData: FormData) => {
     setError(null);
-    try {
-      if (device) {
-        await updateDeviceAction(device.id, formData);
-      } else {
-        await addDeviceAction(formData);
-      }
+    const result = device ? await updateDeviceAction(device.id, formData) : await addDeviceAction(formData);
+    if (result.ok) {
       handleClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
+    } else {
+      setError(result.error);
     }
   };
 
@@ -53,6 +54,29 @@ export function DeviceFormModal({
             placeholder="e.g. Main entrance"
           />
         </label>
+        {locations.length === 0 ? (
+          <p className="text-sm text-muted" role="alert">
+            Every device belongs to a location.{" "}
+            <Link href="/locations" className="font-medium text-foreground underline underline-offset-4">
+              Add a location
+            </Link>{" "}
+            first.
+          </p>
+        ) : (
+          <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground">
+            Location
+            <select name="locationId" required defaultValue={defaultLocationId ?? ""} className={inputClasses}>
+              <option value="" disabled>
+                Choose a location
+              </option>
+              {locations.map((location) => (
+                <option key={location.id} value={location.id}>
+                  {location.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground">
           IP address
           <input

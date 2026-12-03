@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import type { Device } from "@/lib/api";
+import type { Device, LocationOption } from "@/lib/api";
 import { EditIcon } from "@/components/icons";
 import { DeviceFormModal } from "./DeviceFormModal";
 
-export function EditDeviceButton({ device }: { device: Device }) {
+export function EditDeviceButton({ device, locations }: { device: Device; locations: LocationOption[] }) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -18,7 +18,7 @@ export function EditDeviceButton({ device }: { device: Device }) {
       >
         <EditIcon className="h-4 w-4" />
       </button>
-      <DeviceFormModal open={open} onClose={() => setOpen(false)} device={device} />
+      <DeviceFormModal open={open} onClose={() => setOpen(false)} device={device} locations={locations} />
     </>
   );
 }

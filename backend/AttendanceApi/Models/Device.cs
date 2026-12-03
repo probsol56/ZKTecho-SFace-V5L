@@ -9,5 +9,8 @@ public class Device
     public string? SerialNumber { get; set; }
     public DateTime? LastSyncedAt { get; set; }
 
+    public int LocationId { get; set; }
+    public Location? Location { get; set; }
+
     public List<AttendanceLog> AttendanceLogs { get; set; } = [];
 }

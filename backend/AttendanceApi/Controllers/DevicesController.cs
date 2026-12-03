@@ -8,9 +8,17 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AttendanceApi.Controllers;
 
-public record CreateDeviceRequest(string Name, string IpAddress, int Port, string? SerialNumber);
+public record SaveDeviceRequest(string Name, string IpAddress, int Port, string? SerialNumber, int LocationId);
 
-public record UpdateDeviceRequest(string Name, string IpAddress, int Port, string? SerialNumber);
+public record DeviceResponse(
+    int Id,
+    string Name,
+    string IpAddress,
+    int Port,
+    string? SerialNumber,
+    DateTime? LastSyncedAt,
+    int LocationId,
+    string LocationName);
 
 public record TransferTemplatesRequest(int SourceDeviceId, int TargetDeviceId, List<DeviceUserRecord> Employees);
 
@@ -27,48 +35,84 @@ public class DevicesController(
     private static readonly JsonSerializerOptions SseJsonOptions = new(JsonSerializerDefaults.Web);
 
     [HttpGet]
-    public async Task<ActionResult<List<Device>>> GetAll()
+    public async Task<ActionResult<List<DeviceResponse>>> GetAll(
+        [FromQuery] int? locationId, CancellationToken ct)
     {
-        return await db.Devices.OrderBy(d => d.Name).ToListAsync();
+        var query = db.Devices.AsNoTracking();
+        if (locationId is not null) query = query.Where(d => d.LocationId == locationId);
+
+        return await query
+            .OrderBy(d => d.Location!.Name)
+            .ThenBy(d => d.Name)
+            .Select(d => new DeviceResponse(
+                d.Id, d.Name, d.IpAddress, d.Port, d.SerialNumber, d.LastSyncedAt, d.LocationId, d.Location!.Name))
+            .ToListAsync(ct);
     }
 
     [HttpPost]
-    public async Task<ActionResult<Device>> Create(CreateDeviceRequest request)
+    public async Task<ActionResult<DeviceResponse>> Create(SaveDeviceRequest request, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(request.Name) || string.IsNullOrWhiteSpace(request.IpAddress))
-        {
-            return BadRequest("Name and IP address are required.");
-        }
+        var error = await ValidateAsync(request, ct);
+        if (error is not null) return error;
 
         var device = new Device
         {
-            Name = request.Name,
-            IpAddress = request.IpAddress,
+            Name = request.Name.Trim(),
+            IpAddress = request.IpAddress.Trim(),
             Port = request.Port == 0 ? 4370 : request.Port,
             SerialNumber = request.SerialNumber,
+            LocationId = request.LocationId,
         };
         db.Devices.Add(device);
-        await db.SaveChangesAsync();
-        return CreatedAtAction(nameof(GetAll), new { id = device.Id }, device);
+        await db.SaveChangesAsync(ct);
+        return CreatedAtAction(nameof(GetAll), new { id = device.Id }, await ToResponseAsync(device, ct));
     }
 
+    // Moving a device to another location only affects punches synced afterwards:
+    // they resolve employees in the new location. Stored history keeps its links.
     [HttpPut("{id:int}")]
-    public async Task<ActionResult<Device>> Update(int id, UpdateDeviceRequest request)
+    public async Task<ActionResult<DeviceResponse>> Update(int id, SaveDeviceRequest request, CancellationToken ct)
+    {
+        var device = await db.Devices.FindAsync([id], ct);
+        if (device is null) return NotFound();
+
+        var error = await ValidateAsync(request, ct);
+        if (error is not null) return error;
+
+        device.Name = request.Name.Trim();
+        device.IpAddress = request.IpAddress.Trim();
+        device.Port = request.Port == 0 ? 4370 : request.Port;
+        device.SerialNumber = request.SerialNumber;
+        device.LocationId = request.LocationId;
+        await db.SaveChangesAsync(ct);
+        return Ok(await ToResponseAsync(device, ct));
+    }
+
+    private async Task<ActionResult?> ValidateAsync(SaveDeviceRequest request, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.Name) || string.IsNullOrWhiteSpace(request.IpAddress))
         {
             return BadRequest("Name and IP address are required.");
         }
 
-        var device = await db.Devices.FindAsync(id);
-        if (device is null) return NotFound();
+        if (!await db.Locations.AnyAsync(l => l.Id == request.LocationId, ct))
+        {
+            return BadRequest("Choose a location for this device.");
+        }
 
-        device.Name = request.Name;
-        device.IpAddress = request.IpAddress;
-        device.Port = request.Port == 0 ? 4370 : request.Port;
-        device.SerialNumber = request.SerialNumber;
-        await db.SaveChangesAsync();
-        return Ok(device);
+        return null;
+    }
+
+    private async Task<DeviceResponse> ToResponseAsync(Device device, CancellationToken ct)
+    {
+        var locationName = await db.Locations
+            .Where(l => l.Id == device.LocationId)
+            .Select(l => l.Name)
+            .FirstAsync(ct);
+
+        return new DeviceResponse(
+            device.Id, device.Name, device.IpAddress, device.Port, device.SerialNumber,
+            device.LastSyncedAt, device.LocationId, locationName);
     }
 
     [HttpDelete("{id:int}")]

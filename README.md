@@ -1,11 +1,11 @@
 # SFPL Attendance System
 
-Attendance tracking for ZKTeco biometric terminals. Pulls users and attendance logs from devices, stores them in PostgreSQL, and surfaces devices/employees/attendance logs in a web UI.
+Attendance tracking for ZKTeco biometric terminals. Pulls users and attendance logs from devices, stores them in SQL Server, and surfaces devices/employees/attendance logs in a web UI.
 
 ## Stack
 
-- **Backend:** .NET 10 Web API (`AttendanceApi`) — Controllers → Services → EF Core (Npgsql), no CQRS/MediatR.
-- **Database:** PostgreSQL, plain EF Core — no RLS/multi-tenancy.
+- **Backend:** .NET 10 Web API (`AttendanceApi`) — Controllers → Services → EF Core (SQL Server provider), no CQRS/MediatR.
+- **Database:** Microsoft SQL Server, plain EF Core — no RLS/multi-tenancy. Timestamps are stored as UTC `datetime2`; `AttendanceDbContext` re-stamps them as UTC on read.
 - **Device integration:** two independent paths.
   - **Pull** — `DevicesController`'s `/sync` endpoint uses the ZKTeco `zkemkeeper.dll` COM SDK to actively fetch users/logs from a device. This forces the API to run as a 32-bit (x86) process, and `zkemkeeper.dll` must be registered (`regsvr32`) on any machine that runs it.
   - **Push (ADMS)** — `AdmsController` (`/iclock/*`) receives data the terminal pushes on its own, over plain HTTP/text, when configured under the device's COMM > Cloud Server Setting. No COM interop and no x86 requirement for this path.
@@ -15,9 +15,9 @@ Attendance tracking for ZKTeco biometric terminals. Pulls users and attendance l
 
 ```
 backend/AttendanceApi/    .NET 10 Web API
-  Controllers/             Adms (ADMS push, no zkemkeeper), Devices (zkemkeeper pull), Employees, AttendanceLogs, Dashboard
+  Controllers/             Adms (ADMS push, no zkemkeeper), Devices (zkemkeeper pull), Locations, Employees, AttendanceLogs, Dashboard
   Services/                DeviceSyncService, ZkemkeeperDeviceClient (COM pull path only)
-  Models/                  Device, Employee, AttendanceLog (EF entities)
+  Models/                  Location, Device, Employee, AttendanceLog (EF entities)
   Data/                    AttendanceDbContext
   Migrations/              EF Core migrations (source of truth for schema)
   ComInterop/               Interop.zkemkeeper.dll (generated COM shim, do not hand-edit)
@@ -27,7 +27,7 @@ frontend/                  Next.js app (devices / employees / logs pages)
 ## Prerequisites
 
 - .NET 10 SDK (x86/32-bit runtime available on Windows)
-- PostgreSQL
+- Microsoft SQL Server (any edition, including Developer/Express)
 - Node.js + [pnpm](https://pnpm.io/)
 - Windows, with `zkemkeeper.dll` registered via `regsvr32` if you need real device I/O (not required to browse the UI against existing data)
 
@@ -37,12 +37,15 @@ frontend/                  Next.js app (devices / employees / logs pages)
 
 ```bash
 cd backend/AttendanceApi
-dotnet user-secrets set "ConnectionStrings:Default" "Host=localhost;Port=5432;Database=attendance;Username=attendance;Password=attendance"
-dotnet ef database update
+dotnet user-secrets set "ConnectionStrings:Default" "Server=localhost;Database=SfplAttendance;Trusted_Connection=True;TrustServerCertificate=True"
+# apply migrations - needs an AnyCPU build, see "EF Core migrations need an AnyCPU build" in CLAUDE.md
 dotnet run
 ```
 
-The connection string is kept out of the repo via [.NET user-secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets) rather than `appsettings.Development.json`. The API listens on `http://localhost:5098` by default.
+The example uses Windows authentication, so it holds no password. For SQL authentication use
+`User Id=...;Password=...` instead of `Trusted_Connection=True` - still only via user-secrets.
+`TrustServerCertificate=True` is for a local server with a self-signed certificate; drop it
+against a server with a trusted certificate. The connection string is kept out of the repo via [.NET user-secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets) rather than `appsettings.Development.json`. The API listens on `http://localhost:5098` by default.
 
 ### Frontend
 
@@ -74,6 +77,15 @@ pnpm install --frozen-lockfile
 pnpm lint
 pnpm build
 ```
+
+## Locations
+
+Every device and employee belongs to a `Location` (a site). Employee IDs on the terminals
+are only unique **within** a location - PIN 101 at two sites is two different people - so
+employees are keyed on `(LocationId, DeviceUserId)` and device sync resolves users within
+the syncing device's location. A fresh database starts with one seeded "Default" location;
+rename it on the Locations page. A location can only be deleted once it has no devices or
+employees.
 
 ## Daily attendance
 

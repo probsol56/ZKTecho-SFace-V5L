@@ -1,4 +1,4 @@
-import { getDevices } from "@/lib/api";
+import { getDevices, getLocations, type LocationOption } from "@/lib/api";
 import { Avatar } from "@/components/ui/Avatar";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -12,14 +12,15 @@ import { SyncButton } from "./SyncButton";
 export const dynamic = "force-dynamic";
 
 export default async function DevicesPage() {
-  const devices = await getDevices();
+  const [devices, allLocations] = await Promise.all([getDevices(), getLocations()]);
+  const locations: LocationOption[] = allLocations.map(({ id, name }) => ({ id, name }));
 
   return (
     <div className="flex flex-col gap-8">
       <PageHeader
         title="Devices"
         description="Manage the biometric terminals synced into this system."
-        action={<AddDeviceButton />}
+        action={<AddDeviceButton locations={locations} />}
       />
 
       <Card>
@@ -34,6 +35,7 @@ export default async function DevicesPage() {
               <thead>
                 <tr className="border-b border-border-strong text-left text-xs font-medium tracking-wide text-muted uppercase">
                   <th className="px-4 py-3">Name</th>
+                  <th className="px-4 py-3">Location</th>
                   <th className="px-4 py-3">IP address</th>
                   <th className="px-4 py-3">Port</th>
                   <th className="px-4 py-3">Last synced</th>
@@ -51,6 +53,7 @@ export default async function DevicesPage() {
                         <span className="font-medium text-foreground">{device.name}</span>
                       </div>
                     </td>
+                    <td className="px-4 py-3 text-foreground">{device.locationName}</td>
                     <td className="px-4 py-3 font-mono text-muted">{device.ipAddress}</td>
                     <td className="px-4 py-3 font-mono text-muted">{device.port}</td>
                     <td className="px-4 py-3">
@@ -63,7 +66,7 @@ export default async function DevicesPage() {
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-2">
                         <SyncButton deviceId={device.id} />
-                        <EditDeviceButton device={device} />
+                        <EditDeviceButton device={device} locations={locations} />
                         <DeleteDeviceButton deviceId={device.id} deviceName={device.name} />
                       </div>
                     </td>

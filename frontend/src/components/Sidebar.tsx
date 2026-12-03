@@ -8,6 +8,7 @@ import {
   CalendarIcon,
   CloseIcon,
   DeviceIcon,
+  LocationIcon,
   LogsIcon,
   MenuIcon,
   PeopleIcon,
@@ -18,6 +19,7 @@ import {
 
 const links = [
   { href: "/", label: "Dashboard", Icon: PulseIcon },
+  { href: "/locations", label: "Locations", Icon: LocationIcon },
   { href: "/devices", label: "Devices", Icon: DeviceIcon },
   { href: "/attendance", label: "Daily attendance", Icon: CalendarIcon },
   { href: "/logs", label: "Attendance logs", Icon: LogsIcon },

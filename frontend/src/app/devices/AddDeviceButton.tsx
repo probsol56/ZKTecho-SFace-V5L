@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import type { LocationOption } from "@/lib/api";
 import { DeviceFormModal } from "./DeviceFormModal";
 
-export function AddDeviceButton() {
+export function AddDeviceButton({ locations }: { locations: LocationOption[] }) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -15,7 +16,7 @@ export function AddDeviceButton() {
       >
         Add device
       </button>
-      <DeviceFormModal open={open} onClose={() => setOpen(false)} />
+      <DeviceFormModal open={open} onClose={() => setOpen(false)} locations={locations} />
     </>
   );
 }
