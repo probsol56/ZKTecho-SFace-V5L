@@ -68,11 +68,27 @@ public class AttendanceDbContext(DbContextOptions<AttendanceDbContext> options) 
 
         modelBuilder.Entity<AttendanceLog>(entity =>
         {
-            entity.HasIndex(l => new { l.EmployeeId, l.DeviceId, l.Timestamp }).IsUnique();
+            // A punch's natural identity, matched or not. Ingest de-duplicates on it, so
+            // a device re-sending its whole log (every pull does) inserts nothing twice.
+            entity.HasIndex(l => new { l.DeviceId, l.DeviceUserId, l.Timestamp }).IsUnique();
+            entity.Property(l => l.DeviceUserId).HasMaxLength(50);
 
-            // The unique index above leads with EmployeeId, so it cannot serve the
+            // The unique index above leads with DeviceId, so it cannot serve the
             // whole-day range scans the daily rollup runs.
             entity.HasIndex(l => l.Timestamp);
+
+            // Covers only the unmatched punches, so finding the ones a newly synced
+            // employee owns stays cheap however large the table grows.
+            entity.HasIndex(l => l.DeviceUserId)
+                .HasDatabaseName("IX_AttendanceLogs_Unmatched")
+                .HasFilter("[EmployeeId] IS NULL");
+
+            // Punches are irreplaceable: removing an employee turns their punches back
+            // into unmatched ones instead of deleting them.
+            entity.HasOne(l => l.Employee)
+                .WithMany(e => e.AttendanceLogs)
+                .HasForeignKey(l => l.EmployeeId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
 
         modelBuilder.Entity<WorkSchedule>(entity =>

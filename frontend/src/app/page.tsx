@@ -63,6 +63,25 @@ export default async function DashboardPage() {
         <StatCard label="Logs today" value={summary.todayLogCount} icon={<LogsIcon className="h-5 w-5" />} />
       </div>
 
+      {summary.unmatchedLogCount > 0 && (
+        <Card className="flex flex-wrap items-center justify-between gap-4 p-5">
+          <div className="flex items-start gap-3">
+            <StatusPill tone="warning">Needs attention</StatusPill>
+            <p className="text-sm text-foreground">
+              {summary.unmatchedLogCount} {summary.unmatchedLogCount === 1 ? "punch is" : "punches are"} from user IDs
+              with no employee at that device&apos;s location yet, so they are not in anyone&apos;s attendance. They
+              link automatically once those users sync.
+            </p>
+          </div>
+          <Link
+            href="/logs?unmatched=true"
+            className="text-sm font-medium whitespace-nowrap text-foreground underline underline-offset-4 hover:text-muted"
+          >
+            Review unmatched punches
+          </Link>
+        </Card>
+      )}
+
       <Card>
         {summary.devices.length === 0 ? (
           <EmptyState

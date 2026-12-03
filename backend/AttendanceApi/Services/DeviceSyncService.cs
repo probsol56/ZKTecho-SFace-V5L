@@ -69,7 +69,51 @@ public class DeviceSyncService(
         }
 
         await db.SaveChangesAsync(ct);
+
+        await LinkUnmatchedPunchesAsync(locationId, deviceUserIds, ct);
         return users.Count;
+    }
+
+    // Attaches punches that arrived before their user record to the employee who now
+    // exists for them, then rebuilds those employees' days. Scoped to the location:
+    // an unmatched "101" at another site belongs to a different person.
+    private async Task LinkUnmatchedPunchesAsync(
+        int locationId, IReadOnlyCollection<string> deviceUserIds, CancellationToken ct)
+    {
+        var unmatched = await db.AttendanceLogs
+            .AsNoTracking()
+            .Where(l => l.EmployeeId == null
+                && l.Device.LocationId == locationId
+                && deviceUserIds.Contains(l.DeviceUserId))
+            .Select(l => new { l.Id, l.DeviceUserId, l.Timestamp })
+            .ToListAsync(ct);
+        if (unmatched.Count == 0) return;
+
+        var employeeIdsByDeviceUserId = await db.Employees
+            .Where(e => e.LocationId == locationId && deviceUserIds.Contains(e.DeviceUserId))
+            .ToDictionaryAsync(e => e.DeviceUserId, e => e.Id, ct);
+
+        var affectedDays = new HashSet<AttendanceDayKey>();
+        foreach (var group in unmatched.GroupBy(l => l.DeviceUserId))
+        {
+            if (!employeeIdsByDeviceUserId.TryGetValue(group.Key, out var employeeId)) continue;
+
+            var logIds = group.Select(l => l.Id).ToList();
+            await db.AttendanceLogs
+                .Where(l => logIds.Contains(l.Id) && l.EmployeeId == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.EmployeeId, employeeId), ct);
+
+            foreach (var log in group)
+            {
+                affectedDays.Add(new AttendanceDayKey(employeeId, BusinessTime.ToBusinessDate(log.Timestamp)));
+            }
+        }
+
+        logger.LogInformation(
+            "Linked {PunchCount} previously unmatched punches at location {LocationId} to their employees",
+            unmatched.Count, locationId);
+
+        await RecomputeWithoutFailingAsync(affectedDays, $"linking punches at location {locationId}", ct);
     }
 
     // Recomputes the affected days itself rather than leaving it to callers, so both
@@ -85,31 +129,29 @@ public class DeviceSyncService(
             .ToDictionaryAsync(e => e.DeviceUserId, e => e.Id, ct);
 
         var earliestTimestamp = logs.Min(l => l.Timestamp);
-        var candidateEmployeeIds = employeeIdsByDeviceUserId.Values.ToList();
         var existingKeys = await db.AttendanceLogs
             .Where(l => l.DeviceId == device.Id
                 && l.Timestamp >= earliestTimestamp
-                && candidateEmployeeIds.Contains(l.EmployeeId))
-            .Select(l => new { l.EmployeeId, l.Timestamp })
+                && deviceUserIds.Contains(l.DeviceUserId))
+            .Select(l => new { l.DeviceUserId, l.Timestamp })
             .ToListAsync(ct);
-        var existingKeySet = existingKeys.Select(k => (k.EmployeeId, k.Timestamp)).ToHashSet();
+        var seen = existingKeys.Select(k => (k.DeviceUserId, k.Timestamp)).ToHashSet();
 
         var inserted = 0;
+        var unmatched = 0;
         var affectedDays = new HashSet<AttendanceDayKey>();
         foreach (var log in logs)
         {
-            if (!employeeIdsByDeviceUserId.TryGetValue(log.DeviceUserId, out var employeeId))
-            {
-                logger.LogWarning(
-                    "Skipping attendance log for unknown device user {DeviceUserId} on device {DeviceId}",
-                    log.DeviceUserId, device.Id);
-                continue;
-            }
+            // Also catches the same punch repeated within one batch.
+            if (!seen.Add((log.DeviceUserId, log.Timestamp))) continue;
 
-            if (existingKeySet.Contains((employeeId, log.Timestamp))) continue;
+            // Unknown users are stored too, unmatched: dropping them would lose the
+            // punch for good if the user record only arrives later.
+            int? employeeId = employeeIdsByDeviceUserId.TryGetValue(log.DeviceUserId, out var id) ? id : null;
 
             db.AttendanceLogs.Add(new AttendanceLog
             {
+                DeviceUserId = log.DeviceUserId,
                 EmployeeId = employeeId,
                 DeviceId = device.Id,
                 Timestamp = log.Timestamp,
@@ -117,26 +159,48 @@ public class DeviceSyncService(
                 InOutMode = log.InOutMode,
             });
             inserted++;
-            affectedDays.Add(new AttendanceDayKey(employeeId, BusinessTime.ToBusinessDate(log.Timestamp)));
+
+            if (employeeId is { } matchedId)
+            {
+                affectedDays.Add(new AttendanceDayKey(matchedId, BusinessTime.ToBusinessDate(log.Timestamp)));
+            }
+            else
+            {
+                unmatched++;
+            }
         }
 
         await db.SaveChangesAsync(ct);
 
-        // Punches are already committed and irreplaceable; the summary is a derived,
-        // idempotent projection that the nightly finaliser and the recompute endpoint
-        // both heal. Never fail the ingest over it - on the ADMS path a non-"OK"
-        // response makes the terminal retry the batch forever.
+        if (unmatched > 0)
+        {
+            logger.LogWarning(
+                "Stored {Unmatched} punches from device {DeviceId} for users not yet known at its location; they are linked when those users sync",
+                unmatched, device.Id);
+        }
+
+        var dayRowsWritten = await RecomputeWithoutFailingAsync(affectedDays, $"device {device.Id}", ct);
+        return new InsertLogsResult(inserted, dayRowsWritten);
+    }
+
+    // Punches are already committed and irreplaceable; the summary is a derived,
+    // idempotent projection that the nightly finaliser and the recompute endpoint
+    // both heal. Never fail the ingest over it - on the ADMS path a non-"OK"
+    // response makes the terminal retry the batch forever.
+    private async Task<int> RecomputeWithoutFailingAsync(
+        IReadOnlyCollection<AttendanceDayKey> days, string source, CancellationToken ct)
+    {
         try
         {
-            var outcome = await attendanceDays.RecomputeAsync(affectedDays, ct);
-            return new InsertLogsResult(inserted, outcome.RowsWritten);
+            var outcome = await attendanceDays.RecomputeAsync(days, ct);
+            return outcome.RowsWritten;
         }
         catch (Exception ex)
         {
             logger.LogError(ex,
-                "Stored {Inserted} punches from device {DeviceId} but failed to update {DayCount} attendance days; they will be rebuilt by the nightly finaliser",
-                inserted, device.Id, affectedDays.Count);
-            return new InsertLogsResult(inserted, 0);
+                "Stored punches from {Source} but failed to update {DayCount} attendance days; they will be rebuilt by the nightly finaliser",
+                source, days.Count);
+            return 0;
         }
     }
 }

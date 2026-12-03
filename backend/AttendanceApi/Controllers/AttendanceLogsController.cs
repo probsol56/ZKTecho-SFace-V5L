@@ -5,9 +5,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AttendanceApi.Controllers;
 
+// EmployeeId/EmployeeName are null for an unmatched punch - one from a user ID that
+// has no employee at the device's location yet.
 public record AttendanceLogResponse(
     int Id,
-    string EmployeeName,
+    int? EmployeeId,
+    string? EmployeeName,
     string DeviceUserId,
     string DeviceName,
     DateTime Timestamp,
@@ -27,6 +30,7 @@ public class AttendanceLogsController(AttendanceDbContext db) : ControllerBase
         [FromQuery] int? employeeId,
         [FromQuery] DateTime? from,
         [FromQuery] DateTime? to,
+        [FromQuery] bool unmatched = false,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = DefaultPageSize)
     {
@@ -35,8 +39,10 @@ public class AttendanceLogsController(AttendanceDbContext db) : ControllerBase
 
         DateTime? toExclusive = null;
 
-        // No date filter selected: default to today only, instead of scanning the whole table.
-        if (from is null && to is null)
+        // No date filter selected: default to today only, instead of scanning the whole
+        // table. Except for unmatched punches - an old one waiting for its employee is
+        // exactly what that view is for, and the filtered index keeps it cheap.
+        if (from is null && to is null && !unmatched)
         {
             (from, toExclusive) = BusinessTime.UtcRange(BusinessTime.Today());
         }
@@ -48,13 +54,11 @@ public class AttendanceLogsController(AttendanceDbContext db) : ControllerBase
             if (to is not null) toExclusive = ToBusinessDayEndExclusive(to.Value);
         }
 
-        var query = db.AttendanceLogs
-            .Include(l => l.Employee)
-            .Include(l => l.Device)
-            .AsQueryable();
+        var query = db.AttendanceLogs.AsNoTracking();
 
         if (deviceId is not null) query = query.Where(l => l.DeviceId == deviceId);
         if (employeeId is not null) query = query.Where(l => l.EmployeeId == employeeId);
+        if (unmatched) query = query.Where(l => l.EmployeeId == null);
         if (from is not null) query = query.Where(l => l.Timestamp >= from);
         if (toExclusive is not null) query = query.Where(l => l.Timestamp < toExclusive);
 
@@ -65,7 +69,7 @@ public class AttendanceLogsController(AttendanceDbContext db) : ControllerBase
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(l => new AttendanceLogResponse(
-                l.Id, l.Employee.Name, l.Employee.DeviceUserId, l.Device.Name,
+                l.Id, l.EmployeeId, l.Employee == null ? null : l.Employee.Name, l.DeviceUserId, l.Device.Name,
                 l.Timestamp, l.VerifyMode, l.InOutMode))
             .ToListAsync();
 

@@ -34,9 +34,13 @@ export type Employee = {
   locationName: string;
 };
 
+// employeeId/employeeName are null for an unmatched punch: one from a device user
+// ID with no employee at that device's location yet. It is linked automatically
+// once that user syncs.
 export type AttendanceLogEntry = {
   id: number;
-  employeeName: string;
+  employeeId: number | null;
+  employeeName: string | null;
   deviceUserId: string;
   deviceName: string;
   timestamp: string;
@@ -83,6 +87,7 @@ export type DashboardSummary = {
   offlineDevices: number;
   totalEmployees: number;
   todayLogCount: number;
+  unmatchedLogCount: number;
   devices: DeviceStatusSummary[];
 };
 
@@ -277,6 +282,7 @@ export function getAttendanceLogs(params: {
   deviceId?: number;
   from?: string;
   to?: string;
+  unmatched?: boolean;
   page?: number;
   pageSize?: number;
 }) {
@@ -284,6 +290,7 @@ export function getAttendanceLogs(params: {
   if (params.deviceId) query.set("deviceId", String(params.deviceId));
   if (params.from) query.set("from", params.from);
   if (params.to) query.set("to", params.to);
+  if (params.unmatched) query.set("unmatched", "true");
   if (params.page) query.set("page", String(params.page));
   if (params.pageSize) query.set("pageSize", String(params.pageSize));
 

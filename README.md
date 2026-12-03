@@ -87,6 +87,18 @@ the syncing device's location. A fresh database starts with one seeded "Default"
 rename it on the Locations page. A location can only be deleted once it has no devices or
 employees.
 
+## Unmatched punches
+
+A punch is stored even when its user ID has no employee at the device's location yet - a
+punch can arrive before its user record, and dropping it would lose it for good. Such
+punches have a null `EmployeeId`, count towards nobody's attendance, and are listed under
+**Attendance logs → Unmatched only** (the dashboard shows a notice while any exist). When
+that user later syncs at the same location, `DeviceSyncService` links the punches and
+recomputes the affected days. A punch's identity is `(DeviceId, DeviceUserId, Timestamp)`.
+
+`AttendanceLogs` has a filtered index, so any manual SQL that writes to it needs
+`SET QUOTED_IDENTIFIER ON` (EF and SqlClient set this by default; `sqlcmd` needs `-I`).
+
 ## Daily attendance
 
 Punches roll up into one `DailyAttendance` row per active employee per working day.

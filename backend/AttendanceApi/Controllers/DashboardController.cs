@@ -20,6 +20,7 @@ public record DashboardSummaryResponse(
     int OfflineDevices,
     int TotalEmployees,
     int TodayLogCount,
+    int UnmatchedLogCount,
     List<DeviceStatusResponse> Devices);
 
 // Aggregates device connectivity and sync activity for the landing dashboard.
@@ -61,12 +62,17 @@ public class DashboardController(AttendanceDbContext db) : ControllerBase
         var onlineDevices = deviceStatuses.Count(d => d.Status == "online");
         var totalEmployees = await db.Employees.CountAsync(ct);
 
+        // All-time, not just today: an unmatched punch is missing from someone's
+        // attendance until their user record syncs, however old it is.
+        var unmatchedLogCount = await db.AttendanceLogs.CountAsync(l => l.EmployeeId == null, ct);
+
         return new DashboardSummaryResponse(
             TotalDevices: deviceStatuses.Count,
             OnlineDevices: onlineDevices,
             OfflineDevices: deviceStatuses.Count - onlineDevices,
             TotalEmployees: totalEmployees,
             TodayLogCount: todayLogCountsByDevice.Values.Sum(),
+            UnmatchedLogCount: unmatchedLogCount,
             Devices: deviceStatuses);
     }
 

@@ -26,7 +26,7 @@ public class AttendanceDayService(AttendanceDbContext db, ILogger<AttendanceDayS
 
     // Two punches recorded within this window are the same event seen twice - most
     // often the same person picked up by two terminals on the same second, which the
-    // (EmployeeId, DeviceId, Timestamp) unique index stores as two rows. Without this
+    // (DeviceId, DeviceUserId, Timestamp) unique index stores as two rows. Without this
     // a single punch would read as "checked out at check-in time, 0 minutes worked".
     private static readonly TimeSpan MinimumCheckOutGap = TimeSpan.FromMinutes(1);
 
@@ -182,14 +182,22 @@ public class AttendanceDayService(AttendanceDbContext db, ILogger<AttendanceDayS
     {
         var (startUtc, endUtc) = BusinessTime.UtcRange(from, to);
 
+        // Unmatched punches belong to nobody yet, so they cannot count towards anyone's
+        // day; they are folded in when linking recomputes the employee's days.
         var query = db.AttendanceLogs
             .AsNoTracking()
-            .Where(l => l.Timestamp >= startUtc && l.Timestamp < endUtc);
+            .Where(l => l.Timestamp >= startUtc && l.Timestamp < endUtc && l.EmployeeId != null);
 
-        if (employeeIds is not null) query = query.Where(l => employeeIds.Contains(l.EmployeeId));
+        if (employeeIds is not null)
+        {
+            var ids = employeeIds.Select(id => (int?)id).ToList();
+            query = query.Where(l => ids.Contains(l.EmployeeId));
+        }
 
+        // GetValueOrDefault never yields the default here - the filter above already
+        // excludes nulls - it only satisfies the compiler without a null-forgiving cast.
         var punches = await query
-            .Select(l => new { l.EmployeeId, l.Timestamp })
+            .Select(l => new { EmployeeId = l.EmployeeId.GetValueOrDefault(), l.Timestamp })
             .ToListAsync(ct);
 
         return punches

@@ -33,7 +33,12 @@ namespace AttendanceApi.Migrations
                     b.Property<int>("DeviceId")
                         .HasColumnType("int");
 
-                    b.Property<int>("EmployeeId")
+                    b.Property<string>("DeviceUserId")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<int?>("EmployeeId")
                         .HasColumnType("int");
 
                     b.Property<int>("InOutMode")
@@ -47,11 +52,15 @@ namespace AttendanceApi.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DeviceId");
+                    b.HasIndex("DeviceUserId")
+                        .HasDatabaseName("IX_AttendanceLogs_Unmatched")
+                        .HasFilter("[EmployeeId] IS NULL");
+
+                    b.HasIndex("EmployeeId");
 
                     b.HasIndex("Timestamp");
 
-                    b.HasIndex("EmployeeId", "DeviceId", "Timestamp")
+                    b.HasIndex("DeviceId", "DeviceUserId", "Timestamp")
                         .IsUnique();
 
                     b.ToTable("AttendanceLogs");
@@ -263,8 +272,7 @@ namespace AttendanceApi.Migrations
                     b.HasOne("AttendanceApi.Models.Employee", "Employee")
                         .WithMany("AttendanceLogs")
                         .HasForeignKey("EmployeeId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Device");
 
