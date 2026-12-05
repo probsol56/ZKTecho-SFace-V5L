@@ -60,7 +60,7 @@ public static class UserCommand
         if (user is null)
         {
             Console.Write($"Full name for {userName}: ");
-            var displayName = (Console.ReadLine() ?? "").Trim();
+            var displayName = ReadLine().Trim();
             if (UserAccountService.ValidateDisplayName(displayName) is { } nameError)
             {
                 Console.Error.WriteLine(nameError);
@@ -100,11 +100,15 @@ public static class UserCommand
         return 0;
     }
 
+    // Windows PowerShell 5.1 prefixes piped input with a UTF-8 byte order mark, which
+    // would otherwise end up as the first character of a name or password.
+    private static string ReadLine() => (Console.ReadLine() ?? "").TrimStart('﻿');
+
     private static string ReadHidden(string prompt)
     {
         Console.Write(prompt);
         // Redirected input (piped) cannot be masked; read it as a line.
-        if (Console.IsInputRedirected) return Console.ReadLine() ?? "";
+        if (Console.IsInputRedirected) return ReadLine();
 
         var text = new StringBuilder();
         while (true)
