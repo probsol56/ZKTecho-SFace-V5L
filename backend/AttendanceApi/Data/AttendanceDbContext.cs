@@ -16,6 +16,8 @@ public class AttendanceDbContext(DbContextOptions<AttendanceDbContext> options) 
     public DbSet<AgentCommand> AgentCommands => Set<AgentCommand>();
     public DbSet<ProcessJob> ProcessJobs => Set<ProcessJob>();
     public DbSet<ProcessJobStep> ProcessJobSteps => Set<ProcessJobStep>();
+    public DbSet<AppUser> AppUsers => Set<AppUser>();
+    public DbSet<UserSession> UserSessions => Set<UserSession>();
 
     // Every DateTime in this model is a UTC instant. SQL Server's datetime2 stores no
     // offset, so values read back as DateTimeKind.Unspecified - and serialize to JSON
@@ -58,6 +60,26 @@ public class AttendanceDbContext(DbContextOptions<AttendanceDbContext> options) 
                 .WithMany()
                 .HasForeignKey(a => a.LocationId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AppUser>(entity =>
+        {
+            entity.HasIndex(u => u.UserName).IsUnique();
+            entity.Property(u => u.UserName).HasMaxLength(AppUser.MaxUserNameLength);
+            entity.Property(u => u.DisplayName).HasMaxLength(AppUser.MaxDisplayNameLength);
+            entity.Property(u => u.PasswordHash).HasMaxLength(200);
+        });
+
+        modelBuilder.Entity<UserSession>(entity =>
+        {
+            // Every UI request is authenticated by looking its token's hash up here.
+            entity.HasIndex(s => s.TokenHash).IsUnique();
+            entity.Property(s => s.TokenHash).HasMaxLength(64);
+
+            entity.HasOne(s => s.AppUser)
+                .WithMany()
+                .HasForeignKey(s => s.AppUserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<AgentCommand>(entity =>

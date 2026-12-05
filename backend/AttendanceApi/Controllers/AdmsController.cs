@@ -1,6 +1,7 @@
 using System.Globalization;
 using AttendanceApi.Data;
 using AttendanceApi.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,6 +16,10 @@ namespace AttendanceApi.Controllers;
 // Protocol reference: ZKTeco ADMS push SDK. Bodies are plain text, not JSON - the
 // device only understands a literal "OK" response body, so every action here
 // returns Content(..., "text/plain") rather than the usual Ok()/ActionResult<T>.
+//
+// Anonymous: terminals cannot send credentials. A push is only stored when its
+// serial number is already registered as a Device.
+[AllowAnonymous]
 [ApiController]
 [Route("iclock")]
 public class AdmsController(AttendanceDbContext db, DeviceSyncService syncService, ILogger<AdmsController> logger)
