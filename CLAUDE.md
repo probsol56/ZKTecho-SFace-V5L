@@ -14,7 +14,7 @@ Attendance tracking for ZKTeco biometric terminals: pulls users/logs from device
 
 ```
 backend/AttendanceApi/    .NET 10 Web API
-  Controllers/             Adms (device-initiated push over plain HTTP, no zkemkeeper), Devices (server-initiated pull via zkemkeeper), Agent (Site Agent API, API-key auth), Agents (agent admin), ProcessJobs (download + process a date range), Locations, Employees, AttendanceLogs
+  Controllers/             Auth + Users (IT login; every endpoint needs one unless it opts out), Adms (device-initiated push over plain HTTP, no zkemkeeper), Devices (server-initiated pull via zkemkeeper), Agent (Site Agent API, API-key auth), Agents (agent admin), ProcessJobs (download + process a date range), Locations, Employees, AttendanceLogs
   Services/                DeviceSyncService, AgentCommandService, AgentAuthentication, ProcessJob{Service,Runner,Worker}, ZkemkeeperDeviceClient (COM pull path only)
   Models/                  Location, Device, Employee, AttendanceLog (EF entities)
   Data/                    AttendanceDbContext
@@ -22,7 +22,7 @@ backend/AttendanceApi/    .NET 10 Web API
   ComInterop/               Interop.zkemkeeper.dll (generated COM shim, do not hand-edit)
 agent/SiteAgent/           Site Agent: Windows service (x86, self-contained) that reads a site's devices on its LAN and calls /api/agent/*
 agent/install-service.ps1   Installs/upgrades the agent as a service on a site PC (uninstall-service.ps1 removes it)
-deploy/                    Server release: build-release.ps1 (API publish + migrate.sql), install-api-service.ps1
+deploy/                    Server release: build-release.ps1 (API publish + migrate.sql), install-api-service.ps1, set-user.ps1 (IT logins)
 frontend/                  Next.js app (devices / employees / logs pages)
 ```
 

@@ -122,3 +122,7 @@ Start-Sleep -Seconds 5
 $status = (Get-Service -Name $ServiceName).Status
 Write-Host "$DisplayName is $status, listening on ports 5098 and 8081 (see appsettings.Production.json)."
 Write-Host "Logs: Event Viewer > Windows Logs > Application, source 'AttendanceApi'."
+if (-not $existing) {
+    Write-Host ''
+    Write-Host 'Next: create the first IT login for the web UI with  .\set-user.ps1 -UserName <name>'
+}

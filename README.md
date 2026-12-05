@@ -15,7 +15,7 @@ Attendance tracking for ZKTeco biometric terminals. Pulls users and attendance l
 
 ```
 backend/AttendanceApi/    .NET 10 Web API
-  Controllers/             Adms (ADMS push, no zkemkeeper), Devices (zkemkeeper pull), Agent (Site Agent API, API-key auth), Agents (agent admin), ProcessJobs (download + process a date range), Locations, Employees, AttendanceLogs, Dashboard
+  Controllers/             Auth + Users (IT login), Adms (ADMS push, no zkemkeeper), Devices (zkemkeeper pull), Agent (Site Agent API, API-key auth), Agents (agent admin), ProcessJobs (download + process a date range), Locations, Employees, AttendanceLogs, Dashboard
   Services/                DeviceSyncService, AgentCommandService, AgentAuthentication, ProcessJob{Service,Runner,Worker}, ZkemkeeperDeviceClient (COM pull path only)
   Models/                  Location, Device, Employee, AttendanceLog (EF entities)
   Data/                    AttendanceDbContext
@@ -23,7 +23,7 @@ backend/AttendanceApi/    .NET 10 Web API
   ComInterop/               Interop.zkemkeeper.dll (generated COM shim, do not hand-edit)
 agent/SiteAgent/           Site Agent: Windows service (x86, self-contained) that reads a site's devices on its LAN and calls /api/agent/*
 agent/install-service.ps1   Installs/upgrades the agent as a service on a site PC (uninstall-service.ps1 removes it)
-deploy/                    Server release: build-release.ps1 (API publish + migrate.sql), install-api-service.ps1
+deploy/                    Server release: build-release.ps1 (API publish + migrate.sql), install-api-service.ps1, set-user.ps1 (IT logins)
 frontend/                  Next.js app (devices / employees / logs pages)
 ```
 
@@ -59,7 +59,38 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-The app runs on port 5000.
+The app runs on port 5000. Every page needs a login, so create one first (the API
+prompts for a name and password):
+
+```bash
+cd backend/AttendanceApi
+dotnet run --property:PlatformTarget=AnyCPU -- user set <your-user-name>
+```
+
+## IT login
+
+The web UI and the whole API require a signed-in IT user. The exceptions are
+`POST /api/auth/login`, the Site Agent API (`/api/agent/*`, which uses its own API keys)
+and ADMS (`/iclock/*`, because terminals cannot send credentials). New endpoints are
+protected by default through the fallback authorization policy, so they need no
+`[Authorize]`.
+
+- **Accounts** are managed on the **IT users** page. There are no roles: every IT user
+  can do everything, including managing the others. Users are deactivated, never
+  deleted. You cannot deactivate yourself, so at least one active user always remains.
+- **Passwords** need at least 10 characters and must not contain the user name. They
+  are stored as salted PBKDF2 hashes. Five wrong passwords in a row lock the account for
+  15 minutes. Another IT user can unlock it at once with *Reset password*.
+- **Sessions** are random tokens, stored only as SHA-256 hashes. A session ends after 12
+  hours without use or 7 days in total. Signing out, a password change or reset, and
+  deactivation all end sessions immediately.
+- **How the pieces connect:** the browser only talks to Next.js. Next.js keeps the token
+  in an `httpOnly`, `SameSite=Lax` cookie (also `Secure` when the UI is served over
+  HTTPS) and forwards it to the API as `Authorization: Bearer`. `proxy.ts` sends
+  visitors without a cookie to `/login`. The API decides whether a session is valid:
+  on a 401, `apiFetch` redirects to `/login?expired=1`.
+- **Locked out entirely?** On the server, run `deploy\set-user.ps1 -UserName <name>`. It
+  creates the user, or resets the password, unlocks and reactivates the account.
 
 ## Commands
 
@@ -83,10 +114,11 @@ pnpm build
 
 ## Deploying to the office server
 
-> **There is no login yet.** Every endpoint except `/api/agent/*` is open to whoever can
-> reach it. Expose only `/api/agent/*` (and `/iclock/*` if devices push over ADMS) to the
-> internet, through a reverse proxy or firewall rule, and keep the web UI and the rest of
-> the API on the office LAN.
+> Everything except login, `/api/agent/*` and `/iclock/*` needs an IT login (see
+> [IT login](#it-login)). Even so, expose only `/api/agent/*` (and `/iclock/*` if devices
+> push over ADMS) to the internet, through a reverse proxy or firewall rule. Keep the web
+> UI and the rest of the API on the office LAN: there is no reason to offer a password
+> prompt to the whole internet.
 
 **1. Build** (on a dev machine with the .NET 10 SDK and `dotnet tool install -g dotnet-ef`):
 
@@ -121,6 +153,14 @@ The service runs as LocalSystem, so with Windows authentication SQL Server sees 
 `NT AUTHORITY\SYSTEM` (local DB) or `DOMAIN\SERVER$` (remote DB). Grant that login access,
 or use a SQL login. To upgrade, run the script again, which keeps the stored connection
 string. `uninstall-api-service.ps1` removes the service.
+
+Then create the first IT login, which prompts for a name and password:
+
+```powershell
+.\deploy\set-user.ps1 -UserName <name>
+```
+
+Add everyone else from the **IT users** page once signed in.
 
 Register `zkemkeeper.dll` (`C:\Windows\SysWOW64\regsvr32.exe`) on the server only if you
 use *Direct* devices or template transfer. Site Agent and ADMS devices don't need it.
