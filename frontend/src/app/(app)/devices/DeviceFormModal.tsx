@@ -2,8 +2,13 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { DEVICE_CONNECTION_TYPES, type Device, type DeviceConnectionType, type LocationOption } from "@/lib/api";
-import { CONNECTION_LABELS, DEFAULT_CONNECTION_TYPE } from "@/lib/device-connection";
+import type { Device, LocationOption } from "@/lib/api";
+import {
+  CONNECTION_LABELS,
+  DEFAULT_CONNECTION_TYPE,
+  DEVICE_CONNECTION_TYPES,
+  type DeviceConnectionType,
+} from "@/lib/device-connection";
 import { Modal } from "@/components/ui/Modal";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { addDeviceAction, updateDeviceAction } from "./actions";

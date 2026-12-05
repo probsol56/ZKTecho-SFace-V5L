@@ -1,12 +1,13 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import type { Device, DeviceUser, TemplateTransferOutcome } from "@/lib/api";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { TableSkeleton } from "@/components/ui/Skeleton";
 import { connectToDeviceAction } from "./actions";
-import { runTemplateTransfer } from "./transferStream";
+import { runTemplateTransfer, SessionEndedError } from "./transferStream";
 
 const selectClasses =
   "rounded-md border border-border-strong bg-surface px-3 py-2 text-sm font-normal text-foreground disabled:cursor-not-allowed disabled:opacity-60";
@@ -14,6 +15,7 @@ const selectClasses =
 type ConnectionStatus = "idle" | "connecting" | "connected" | "error";
 
 export function TransferForm({ devices }: { devices: Device[] }) {
+  const router = useRouter();
   const [sourceDeviceId, setSourceDeviceId] = useState<string>("");
   const [targetDeviceId, setTargetDeviceId] = useState<string>("");
 
@@ -127,7 +129,11 @@ export function TransferForm({ devices }: { devices: Device[] }) {
           (outcome) => setResult((prev) => [...(prev ?? []), outcome]),
         );
         setSelectedIds(new Set());
-      } catch (err) {
+      } catch (err: unknown) {
+        if (err instanceof SessionEndedError) {
+          router.push("/login?expired=1");
+          return;
+        }
         setError(err instanceof Error ? err.message : "Transfer failed.");
       }
     });

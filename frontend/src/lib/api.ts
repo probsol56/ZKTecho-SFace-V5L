@@ -1,8 +1,14 @@
-export const API_BASE_URL = process.env.API_BASE_URL ?? "http://localhost:5098";
+// Server-only at runtime: apiFetch reads the session cookie through next/headers.
+// Client components may import *types* from here; runtime values they need (like
+// DEVICE_CONNECTION_TYPES) live in other lib modules.
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import type { DeviceConnectionType } from "@/lib/device-connection";
+import { SESSION_COOKIE } from "@/lib/session-cookie";
 
-// How a device's punches reach the server. Mirrors the backend's DeviceConnectionType.
-export const DEVICE_CONNECTION_TYPES = ["Direct", "Agent", "Adms"] as const;
-export type DeviceConnectionType = (typeof DEVICE_CONNECTION_TYPES)[number];
+export type { DeviceConnectionType } from "@/lib/device-connection";
+
+export const API_BASE_URL = process.env.API_BASE_URL ?? "http://localhost:5098";
 
 export type Device = {
   id: number;
@@ -257,12 +263,26 @@ export class ApiError extends Error {
   }
 }
 
+// The Authorization header for the signed-in user's API session, if there is one.
+// Also used by the Route Handler that streams template transfers.
+export async function authHeaders(): Promise<Record<string, string>> {
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+// Where the API sends a caller whose session has ended (idle, expired, signed out
+// elsewhere, password reset). Server Actions must let this redirect through - see
+// toActionError.
+export const LOGIN_EXPIRED_PATH = "/login?expired=1";
+
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
-    headers: { "Content-Type": "application/json", ...init?.headers },
+    headers: { "Content-Type": "application/json", ...(await authHeaders()), ...init?.headers },
     cache: "no-store",
   });
+
+  if (res.status === 401) redirect(LOGIN_EXPIRED_PATH);
 
   if (!res.ok) {
     const body = await res.text().catch(() => "");
@@ -466,4 +486,81 @@ export function getProcessJobs(take = 10) {
 
 export function getProcessJob(id: number) {
   return apiFetch<ProcessJob>(`/api/process-jobs/${id}`);
+}
+
+// ---- IT login ----
+
+export type CurrentUser = {
+  id: number;
+  userName: string;
+  displayName: string;
+};
+
+export type AppUser = CurrentUser & {
+  isActive: boolean;
+  isLocked: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+};
+
+export type LoginSession = {
+  token: string;
+  expiresAt: string;
+  user: CurrentUser;
+};
+
+export type LoginOutcome = { ok: true; session: LoginSession } | { ok: false; error: string };
+
+// Not apiFetch: here a 401 means "wrong password" (or a locked account), which the
+// login form shows, not "session expired, go to the login page".
+export async function login(userName: string, password: string): Promise<LoginOutcome> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userName, password }),
+    cache: "no-store",
+  });
+
+  if (res.status === 401) {
+    const reason = (await res.text().catch(() => "")).trim();
+    return { ok: false, error: reason || "Wrong user name or password." };
+  }
+  if (!res.ok) {
+    throw new ApiError(res.status, res.statusText, await res.text().catch(() => ""));
+  }
+  return { ok: true, session: (await res.json()) as LoginSession };
+}
+
+// Best effort and never redirects: an already-expired session is as signed out as
+// it gets, and the cookie is cleared either way.
+export async function logout(): Promise<void> {
+  await fetch(`${API_BASE_URL}/api/auth/logout`, {
+    method: "POST",
+    headers: await authHeaders(),
+    cache: "no-store",
+  });
+}
+
+export function getCurrentUser() {
+  return apiFetch<CurrentUser>("/api/auth/me");
+}
+
+export function changePassword(input: { currentPassword: string; newPassword: string }) {
+  return apiFetch<void>("/api/auth/change-password", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function getUsers() {
+  return apiFetch<AppUser[]>("/api/users");
+}
+
+export function createUser(input: { userName: string; displayName: string; password: string }) {
+  return apiFetch<AppUser>("/api/users", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function updateUser(id: number, input: { displayName: string; isActive: boolean }) {
+  return apiFetch<AppUser>(`/api/users/${id}`, { method: "PUT", body: JSON.stringify(input) });
+}
+
+export function resetUserPassword(id: number, password: string) {
+  return apiFetch<void>(`/api/users/${id}/password`, { method: "POST", body: JSON.stringify({ password }) });
 }

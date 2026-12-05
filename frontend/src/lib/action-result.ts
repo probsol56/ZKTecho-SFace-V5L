@@ -1,3 +1,4 @@
+import { unstable_rethrow } from "next/navigation";
 import { ApiError } from "@/lib/api";
 
 // Server Actions return expected failures instead of throwing them: Next.js strips
@@ -12,6 +13,11 @@ const GENERIC_ERROR = "Something went wrong. Please try again.";
 // Anything else (5xx, ProblemDetails JSON, network failure) is not safe or useful
 // to show verbatim.
 export function toActionError(error: unknown): ActionFailure {
+  // apiFetch redirects to the login page when the session has ended. That redirect
+  // is thrown, so every action's catch block lands here - rethrow it, or the user
+  // would see "Something went wrong" instead of being sent to sign in again.
+  unstable_rethrow(error);
+
   if (error instanceof ApiError && (error.status === 400 || error.status === 409)) {
     const body = error.body.trim();
     if (body && !body.startsWith("{")) return { ok: false, error: body };

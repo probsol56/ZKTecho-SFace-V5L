@@ -1,5 +1,12 @@
 import type { DeviceUser, TemplateTransferOutcome } from "@/lib/api";
 
+export class SessionEndedError extends Error {
+  constructor() {
+    super("Your session has ended. Please sign in again.");
+    this.name = "SessionEndedError";
+  }
+}
+
 // Reads the Server-Sent Events stream from /api/transfer-templates and invokes
 // onOutcome once per employee, in the order the backend reports them, so the UI
 // can show live per-employee progress instead of waiting for the whole batch.
@@ -12,6 +19,9 @@ export async function runTemplateTransfer(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
+
+  // The session ended while this page was open; the caller sends the user to sign in.
+  if (response.status === 401) throw new SessionEndedError();
 
   if (!response.ok || !response.body) {
     const text = await response.text().catch(() => "");

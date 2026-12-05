@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { logoutAction } from "@/app/login/actions";
+import type { CurrentUser } from "@/lib/api";
 import { BrandMark } from "./BrandMark";
 import {
   AgentIcon,
@@ -16,6 +18,8 @@ import {
   RefreshIcon,
   PulseIcon,
   SettingsIcon,
+  ShieldIcon,
+  SignOutIcon,
   TransferIcon,
 } from "./icons";
 
@@ -30,9 +34,10 @@ const links = [
   { href: "/employees", label: "Employees", Icon: PeopleIcon },
   { href: "/transfer", label: "Transfer biometrics", Icon: TransferIcon },
   { href: "/settings", label: "Work schedule", Icon: SettingsIcon },
+  { href: "/users", label: "IT users", Icon: ShieldIcon },
 ];
 
-export function Sidebar() {
+export function Sidebar({ user }: { user: CurrentUser }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [lastPathname, setLastPathname] = useState(pathname);
@@ -112,7 +117,27 @@ export function Sidebar() {
           })}
         </nav>
 
-        <div className="border-t border-border px-6 py-4 text-xs text-muted">ZKTeco device fleet</div>
+        <div className="flex items-center gap-2 border-t border-border px-3 py-3">
+          <Link
+            href="/account"
+            aria-current={pathname === "/account" ? "page" : undefined}
+            className="min-w-0 flex-1 rounded-md px-3 py-1.5 hover:bg-background"
+            title="Your account"
+          >
+            <p className="truncate text-sm font-medium text-foreground">{user.displayName}</p>
+            <p className="truncate text-xs text-muted">{user.userName}</p>
+          </Link>
+          <form action={logoutAction}>
+            <button
+              type="submit"
+              aria-label="Sign out"
+              title="Sign out"
+              className="flex h-10 w-10 items-center justify-center rounded-md text-muted transition-colors hover:bg-background hover:text-foreground"
+            >
+              <SignOutIcon className="h-5 w-5" />
+            </button>
+          </form>
+        </div>
       </aside>
     </>
   );

@@ -2,15 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { type ActionResult, toActionError } from "@/lib/action-result";
-import {
-  createDevice,
-  DEVICE_CONNECTION_TYPES,
-  type DeviceConnectionType,
-  type DeviceInput,
-  deleteDevice,
-  syncDevice,
-  updateDevice,
-} from "@/lib/api";
+import { createDevice, type DeviceInput, deleteDevice, syncDevice, updateDevice } from "@/lib/api";
+import { DEVICE_CONNECTION_TYPES, type DeviceConnectionType } from "@/lib/device-connection";
 
 function isConnectionType(value: string): value is DeviceConnectionType {
   return (DEVICE_CONNECTION_TYPES as readonly string[]).includes(value);

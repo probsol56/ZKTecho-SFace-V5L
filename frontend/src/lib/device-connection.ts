@@ -1,4 +1,6 @@
-import type { DeviceConnectionType } from "@/lib/api";
+// How a device's punches reach the server. Mirrors the backend's DeviceConnectionType.
+export const DEVICE_CONNECTION_TYPES = ["Direct", "Agent", "Adms"] as const;
+export type DeviceConnectionType = (typeof DEVICE_CONNECTION_TYPES)[number];
 
 export const CONNECTION_LABELS: Record<DeviceConnectionType, { label: string; hint: string }> = {
   Agent: {
