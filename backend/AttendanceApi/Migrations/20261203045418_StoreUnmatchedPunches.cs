@@ -41,10 +41,13 @@ namespace AttendanceApi.Migrations
             // Every existing punch was matched (unknown users used to be dropped), so its
             // device user ID is its employee's. Must run before the unique index below:
             // left at "", two people punching on one device in the same second collide.
+            // Wrapped in EXEC so it compiles only when it runs: an idempotent script puts it
+            // in the same batch as the ADD COLUMN above, and SQL Server compiles a whole
+            // batch up front - before DeviceUserId exists - failing with "Invalid column name".
             migrationBuilder.Sql("""
-                UPDATE l SET l.[DeviceUserId] = e.[DeviceUserId]
+                EXEC(N'UPDATE l SET l.[DeviceUserId] = e.[DeviceUserId]
                 FROM [AttendanceLogs] l
-                INNER JOIN [Employees] e ON e.[Id] = l.[EmployeeId];
+                INNER JOIN [Employees] e ON e.[Id] = l.[EmployeeId];');
                 """);
 
             migrationBuilder.CreateIndex(
