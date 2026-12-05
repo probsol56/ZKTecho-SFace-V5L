@@ -23,6 +23,7 @@ backend/AttendanceApi/    .NET 10 Web API
   ComInterop/               Interop.zkemkeeper.dll (generated COM shim, do not hand-edit)
 agent/SiteAgent/           Site Agent: Windows service (x86, self-contained) that reads a site's devices on its LAN and calls /api/agent/*
 agent/install-service.ps1   Installs/upgrades the agent as a service on a site PC (uninstall-service.ps1 removes it)
+deploy/                    Server release: build-release.ps1 (API publish + migrate.sql), install-api-service.ps1
 frontend/                  Next.js app (devices / employees / logs pages)
 ```
 
@@ -79,6 +80,69 @@ pnpm install --frozen-lockfile
 pnpm lint
 pnpm build
 ```
+
+## Deploying to the office server
+
+> **There is no login yet.** Every endpoint except `/api/agent/*` is open to whoever can
+> reach it. Expose only `/api/agent/*` (and `/iclock/*` if devices push over ADMS) to the
+> internet, through a reverse proxy or firewall rule, and keep the web UI and the rest of
+> the API on the office LAN.
+
+**1. Build** (on a dev machine with the .NET 10 SDK and `dotnet tool install -g dotnet-ef`):
+
+```powershell
+.\deploy\build-release.ps1
+```
+
+This fills `deploy\publish\` with `api\`, a self-contained **win-x86** build, so the server
+needs no .NET runtime. It also writes `migrate.sql`, an idempotent schema script that
+applies only the migrations a database is missing.
+
+**2. Database.** Copy the `deploy` folder to the server. Back up the database, then:
+
+```powershell
+sqlcmd -S <server> -E -b -I -d <database> -i deploy\publish\migrate.sql
+```
+
+`-I` is required (the filtered index needs `QUOTED_IDENTIFIER ON`). Add `-C` if the SQL
+Server uses a self-signed certificate. Run this **before** starting a new API version.
+
+**3. API.** In an elevated PowerShell on the server:
+
+```powershell
+.\deploy\install-api-service.ps1     # prompts for the connection string, without echoing it
+```
+
+This installs the `SfplAttendanceApi` Windows service. It starts automatically, restarts
+after a crash, and keeps the 23:45 day-close job running. It listens on **5098** (API,
+Site Agents) and **8081** (ADMS), set in `appsettings.Production.json`. The connection
+string is stored only in the service's registry key, readable by SYSTEM and Administrators.
+The service runs as LocalSystem, so with Windows authentication SQL Server sees it as
+`NT AUTHORITY\SYSTEM` (local DB) or `DOMAIN\SERVER$` (remote DB). Grant that login access,
+or use a SQL login. To upgrade, run the script again, which keeps the stored connection
+string. `uninstall-api-service.ps1` removes the service.
+
+Register `zkemkeeper.dll` (`C:\Windows\SysWOW64\regsvr32.exe`) on the server only if you
+use *Direct* devices or template transfer. Site Agent and ADMS devices don't need it.
+
+**4. HTTPS for Site Agents.** Agents send their API key on every call, so put the API
+behind TLS: for example IIS with URL Rewrite + ARR as a reverse proxy to
+`http://localhost:5098`, with a certificate for the public name. Then install agents with
+`-ServerUrl https://<public-name>`.
+
+**5. Frontend** (needs Node.js and pnpm on the server). Copy `frontend\` (without
+`node_modules` and `.next`), then:
+
+```powershell
+cd frontend
+Set-Content .env.production.local 'API_BASE_URL="http://localhost:5098"'
+pnpm install --frozen-lockfile
+pnpm build
+pnpm start          # port 5000
+```
+
+To keep it running after logoff and reboot, run `pnpm start` from a service wrapper such as
+[NSSM](https://nssm.cc/), or from a Task Scheduler task that runs at startup.
 
 ## Locations
 
