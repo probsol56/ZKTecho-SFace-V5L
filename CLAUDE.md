@@ -22,6 +22,7 @@ backend/AttendanceApi/    .NET 10 Web API
   ComInterop/               Interop.zkemkeeper.dll (generated COM shim, do not hand-edit)
 agent/SiteAgent/           Site Agent: Windows service (x86, self-contained) that reads a site's devices on its LAN and calls /api/agent/*
 agent/install-service.ps1   Installs/upgrades the agent as a service on a site PC (uninstall-service.ps1 removes it)
+deploy/                    Server release: build-release.ps1 (API publish + migrate.sql), install-api-service.ps1
 frontend/                  Next.js app (devices / employees / logs pages)
 ```
 

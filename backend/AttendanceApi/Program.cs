@@ -1,8 +1,19 @@
 using AttendanceApi.Data;
 using AttendanceApi.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting.WindowsServices;
 
-var builder = WebApplication.CreateBuilder(args);
+// A Windows service starts in System32, so appsettings*.json would not be found
+// relative to the working directory - anchor the content root to the exe instead.
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    ContentRootPath = WindowsServiceHelpers.IsWindowsService() ? AppContext.BaseDirectory : null,
+});
+
+// No-op unless started by the Service Control Manager; then it reports start/stop to
+// Windows and logs to Event Viewer (Application, source "AttendanceApi").
+builder.Services.AddWindowsService(options => options.ServiceName = "SfplAttendanceApi");
 
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
@@ -30,6 +41,16 @@ builder.Services
         AgentClaims.Scheme, _ => { });
 
 var app = builder.Build();
+
+// Fail at startup, not on the first request, when the server has no connection string.
+// Checked after Build() so design-time tools (dotnet ef), which stop the host there,
+// still work on a machine without one.
+if (string.IsNullOrWhiteSpace(app.Configuration.GetConnectionString("Default")))
+{
+    throw new InvalidOperationException(
+        "ConnectionStrings:Default is not set. Use dotnet user-secrets in development, or the " +
+        "ConnectionStrings__Default environment variable on a server (deploy/install-api-service.ps1 sets it).");
+}
 
 // Resolve the office timezone up front: BusinessTime.Zone is a static initializer, so
 // a host without tzdata would otherwise fail deep inside the first request instead.

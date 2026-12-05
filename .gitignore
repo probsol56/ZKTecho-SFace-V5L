@@ -36,3 +36,6 @@ backend/**/obj/
 agent/**/bin/
 agent/**/obj/
 agent/**/publish/
+
+# --- server deploy output ---
+deploy/publish/
