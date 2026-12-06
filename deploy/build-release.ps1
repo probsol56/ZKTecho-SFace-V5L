@@ -16,7 +16,9 @@
   generated from an AnyCPU build, and the project is rebuilt as x86 afterwards
   (see "EF Core migrations need an AnyCPU build" in CLAUDE.md).
 #>
-[CmdletBinding()]
+# No positional parameters: a forgotten "-" before a name must fail, not shift every
+# value into the wrong parameter.
+[CmdletBinding(PositionalBinding = $false)]
 param()
 
 $ErrorActionPreference = 'Stop'

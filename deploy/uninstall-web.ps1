@@ -6,7 +6,9 @@
   Stops and deletes its Task Scheduler task and firewall rule and, unless -KeepFiles
   is given, its program folder. The API and the database are not touched.
 #>
-[CmdletBinding()]
+# No positional parameters: a forgotten "-" before a name must fail, not shift every
+# value into the wrong parameter.
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [string] $InstallDir = (Join-Path $env:ProgramFiles 'SFPL\AttendanceWeb'),
     [switch] $KeepFiles

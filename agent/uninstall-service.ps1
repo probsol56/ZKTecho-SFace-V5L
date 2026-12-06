@@ -11,7 +11,9 @@
   Removing the agent here does not revoke its key on the server - also remove it on
   the Site agents page.
 #>
-[CmdletBinding()]
+# No positional parameters: a forgotten "-" before a name must fail, not shift every
+# value into the wrong parameter.
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [string] $InstallDir = (Join-Path $env:ProgramFiles 'SFPL\SiteAgent'),
     [switch] $KeepFiles,

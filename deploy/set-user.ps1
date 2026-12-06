@@ -21,7 +21,9 @@
 .EXAMPLE
   .\set-user.ps1 -List
 #>
-[CmdletBinding()]
+# No positional parameters: a forgotten "-" before a name must fail, not shift every
+# value into the wrong parameter.
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [string] $UserName,
 

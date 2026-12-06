@@ -20,7 +20,9 @@
   .\install-api-service.ps1
   (prompts for the connection string on first install, without echoing it)
 #>
-[CmdletBinding()]
+# No positional parameters: a forgotten "-" before a name must fail, not shift every
+# value into the wrong parameter.
+[CmdletBinding(PositionalBinding = $false)]
 param(
     # Leave out to be prompted (first install) or to keep the stored one (upgrade).
     # Passing it here leaves it in the console history.

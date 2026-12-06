@@ -21,7 +21,9 @@
 .EXAMPLE
   .\install-web.ps1 -ApiBaseUrl http://127.0.0.1:5098 -Port 5000
 #>
-[CmdletBinding()]
+# No positional parameters: a forgotten "-" before a name must fail, not shift every
+# value into the wrong parameter.
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [int] $Port = 5000,
 

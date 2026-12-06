@@ -18,7 +18,9 @@
   .\install-service.ps1 -ServerUrl https://attendance.example.com
   (prompts for the API key without echoing it)
 #>
-[CmdletBinding()]
+# No positional parameters: a forgotten "-" before a name must fail, not shift every
+# value into the wrong parameter.
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [Parameter(Mandatory = $true)]
     [string] $ServerUrl,
