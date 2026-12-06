@@ -18,5 +18,9 @@ export function proxy(request: NextRequest) {
 export const config = {
   // Not static assets, and not /api/*: the Route Handlers there answer with the
   // API's own 401 rather than an HTML redirect a fetch() caller cannot use.
-  matcher: ["/((?!api/|_next/static|_next/image|favicon\\.ico).*)"],
+  // Images from public/ are skipped too: next/image fetches them without the
+  // visitor's cookies, so a redirect would break the logo even when signed in.
+  matcher: [
+    "/((?!api/|_next/static|_next/image|favicon\\.ico|.*\\.(?:png|svg|jpg|jpeg|gif|webp|ico)$).*)",
+  ],
 };
