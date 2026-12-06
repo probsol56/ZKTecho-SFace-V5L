@@ -23,7 +23,7 @@ backend/AttendanceApi/    .NET 10 Web API
   ComInterop/               Interop.zkemkeeper.dll (generated COM shim, do not hand-edit)
 agent/SiteAgent/           Site Agent: Windows service (x86, self-contained) that reads a site's devices on its LAN and calls /api/agent/*
 agent/install-service.ps1   Installs/upgrades the agent as a service on a site PC (uninstall-service.ps1 removes it)
-deploy/                    Server release: build-release.ps1 (API publish + migrate.sql), install-api-service.ps1, set-user.ps1 (IT logins)
+deploy/                    Server release: build-release.ps1 (API + web UI + migrate.sql), install-api-service.ps1, install-web.ps1, set-user.ps1 (IT logins)
 frontend/                  Next.js app (devices / employees / logs pages)
 ```
 
@@ -120,15 +120,24 @@ pnpm build
 > UI and the rest of the API on the office LAN: there is no reason to offer a password
 > prompt to the whole internet.
 
-**1. Build** (on a dev machine with the .NET 10 SDK and `dotnet tool install -g dotnet-ef`):
+**1. Build** (on a dev machine with the .NET 10 SDK, `dotnet tool install -g dotnet-ef`,
+Node.js and pnpm):
 
 ```powershell
 .\deploy\build-release.ps1
 ```
 
-This fills `deploy\publish\` with `api\`, a self-contained **win-x86** build, so the server
-needs no .NET runtime. It also writes `migrate.sql`, an idempotent schema script that
-applies only the migrations a database is missing.
+This fills `deploy\publish\` with:
+
+- `api\`: a self-contained **win-x86** build, so the server needs no .NET runtime.
+- `web\`: a Next.js standalone build of the web UI, so the server needs Node.js only, with
+  no pnpm, source code or package download.
+- `migrate.sql`: an idempotent schema script that applies only the migrations a database
+  is missing.
+
+The frontend uses a flat `node_modules` (`node-linker=hoisted` in `frontend/.npmrc`). pnpm's
+default linked layout would put Windows junctions pointing back at the build machine, and
+paths over 260 characters, into the standalone build.
 
 **2. Database.** Copy the `deploy` folder to the server. Back up the database, then:
 
@@ -170,19 +179,20 @@ behind TLS: for example IIS with URL Rewrite + ARR as a reverse proxy to
 `http://localhost:5098`, with a certificate for the public name. Then install agents with
 `-ServerUrl https://<public-name>`.
 
-**5. Frontend** (needs Node.js and pnpm on the server). Copy `frontend\` (without
-`node_modules` and `.next`), then:
+**5. Web UI.** Install Node.js (x64 LTS) on the server, then in an elevated PowerShell:
 
 ```powershell
-cd frontend
-Set-Content .env.production.local 'API_BASE_URL="http://localhost:5098"'
-pnpm install --frozen-lockfile
-pnpm build
-pnpm start          # port 5000
+.\deploy\install-web.ps1     # port 5000, API at http://localhost:5098
 ```
 
-To keep it running after logoff and reboot, run `pnpm start` from a service wrapper such as
-[NSSM](https://nssm.cc/), or from a Task Scheduler task that runs at startup.
+This copies `publish\web\` to `C:\Program Files\SFPL\AttendanceWeb\app` and registers the
+**SFPL Attendance Web** Task Scheduler task. The task runs as SYSTEM, starts at boot without
+anyone signed in, and restarts every minute if it stops. It also opens the port in Windows
+Firewall for the Domain and Private profiles only. The port and API address are kept in
+`web.env` next to `app\`. Pass `-Port` or `-ApiBaseUrl` to change them; upgrades keep them
+otherwise. To upgrade, run the script again with the new build. `uninstall-web.ps1` removes
+it. If it does not start, run it by hand to see the error:
+`cd "C:\Program Files\SFPL\AttendanceWeb\app"; node --env-file=..\web.env server.js`.
 
 ## Locations
 
