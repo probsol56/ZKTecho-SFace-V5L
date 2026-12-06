@@ -2,7 +2,7 @@
 
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { login, type LoginOutcome, logout } from "@/lib/api";
+import { ApiError, login, type LoginOutcome, logout } from "@/lib/api";
 import { SESSION_COOKIE } from "@/lib/session-cookie";
 import { safeReturnPath } from "./return-path";
 
@@ -35,6 +35,14 @@ export async function loginAction(_previous: LoginState, formData: FormData): Pr
     outcome = await login(userName, password);
   } catch (error: unknown) {
     console.error("Login request failed", error instanceof Error ? error.message : error);
+    // The API answered but failed (say, it cannot open its database): retrying will
+    // not help, and "could not be reached" would send whoever fixes it the wrong way.
+    if (error instanceof ApiError) {
+      return {
+        error: `The server could not sign you in (error ${error.status}). Its log in Event Viewer (source AttendanceApi) says why.`,
+        userName,
+      };
+    }
     return { error: "The server could not be reached. Please try again.", userName };
   }
   if (!outcome.ok) return { error: outcome.error, userName };
