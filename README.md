@@ -176,13 +176,13 @@ use *Direct* devices or template transfer. Site Agent and ADMS devices don't nee
 
 **4. HTTPS for Site Agents.** Agents send their API key on every call, so put the API
 behind TLS: for example IIS with URL Rewrite + ARR as a reverse proxy to
-`http://localhost:5098`, with a certificate for the public name. Then install agents with
+`http://127.0.0.1:5098`, with a certificate for the public name. Then install agents with
 `-ServerUrl https://<public-name>`.
 
 **5. Web UI.** Install Node.js (x64 LTS) on the server, then in an elevated PowerShell:
 
 ```powershell
-.\deploy\install-web.ps1     # port 5000, API at http://localhost:5098
+.\deploy\install-web.ps1     # port 5000, API at http://127.0.0.1:5098
 ```
 
 This copies `publish\web\` to `C:\Program Files\SFPL\AttendanceWeb\app` and registers the

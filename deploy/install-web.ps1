@@ -19,14 +19,16 @@
   .\install-web.ps1
 
 .EXAMPLE
-  .\install-web.ps1 -ApiBaseUrl http://localhost:5098 -Port 5000
+  .\install-web.ps1 -ApiBaseUrl http://127.0.0.1:5098 -Port 5000
 #>
 [CmdletBinding()]
 param(
     [int] $Port = 5000,
 
     # Where the web UI calls the API. The API normally runs on the same server.
-    [string] $ApiBaseUrl = 'http://localhost:5098',
+    # 127.0.0.1 rather than localhost: Node.js may resolve localhost to IPv6 (::1)
+    # only, and an API listening on IPv4 alone then looks unreachable.
+    [string] $ApiBaseUrl = 'http://127.0.0.1:5098',
 
     [string] $SourceDir = (Join-Path $PSScriptRoot 'publish\web'),
 
