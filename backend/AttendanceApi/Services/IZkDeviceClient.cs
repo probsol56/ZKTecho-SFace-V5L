@@ -8,6 +8,7 @@ public enum TemplateKind
 {
     Fingerprint,
     Face,
+    VisibleLightFace,
 }
 
 // Flag is the SDK's per-template validity/algorithm-version marker returned by
@@ -15,11 +16,18 @@ public enum TemplateKind
 // target device, or the terminal treats the template as corrupt.
 public record DeviceTemplateRecord(TemplateKind Kind, int Index, int Flag, string Data);
 
+// Visible Light face template row read from the terminal's unified biometric table
+// (pers_biotemplate / biodata, Type=9) via SSR_GetDeviceData and written back via
+// SSR_SetDeviceData. RowData is a tab-separated Key=Value record preserving the
+// device's MajorVer/MinorVer/Format/No/Index/Tmp fields verbatim.
+public record VisibleLightFaceRecord(string TableName, string RowData);
+
 public record DeviceUserTemplates(
     IReadOnlyList<DeviceTemplateRecord> Fingerprints,
-    IReadOnlyList<DeviceTemplateRecord> Faces)
+    IReadOnlyList<DeviceTemplateRecord> Faces,
+    IReadOnlyList<VisibleLightFaceRecord> VisibleLightFaces)
 {
-    public bool IsEmpty => Fingerprints.Count == 0 && Faces.Count == 0;
+    public bool IsEmpty => Fingerprints.Count == 0 && Faces.Count == 0 && VisibleLightFaces.Count == 0;
 }
 
 // Talks to a single physical terminal over TCP:4370. Implementations connect

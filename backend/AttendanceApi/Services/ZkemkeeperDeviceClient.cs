@@ -12,7 +12,7 @@ namespace AttendanceApi.Services;
 // whole table into an in-memory buffer on the device connection, then
 // SSR_GetAllUserInfo/SSR_GetGeneralLogData are called repeatedly to drain one row
 // at a time until they return false.
-public class ZkemkeeperDeviceClient : IZkDeviceClient
+public class ZkemkeeperDeviceClient(ILogger<ZkemkeeperDeviceClient> logger) : IZkDeviceClient
 {
     // The SDK addresses connections by a machine-number handle, not IP - after
     // Connect_Net establishes a single-device session this is always 1.
@@ -94,7 +94,10 @@ public class ZkemkeeperDeviceClient : IZkDeviceClient
     }
 
     private const int MaxFingerIndex = 9; // ZK protocol supports finger slots 0-9
-    private const int FaceIndex = 0; // zkemkeeper stores a single primary face template per user
+    private const int LegacyFaceIndex = 50; // zkemkeeper's standard index for GetUserFaceStr/SetUserFaceStr (all face templates)
+    private const int BioTemplateBufferSize = 10 * 1024 * 1024; // 10 MB for Visible Light face tables
+    private const string VisibleLightFaceType = "9"; // ZKTeco unified biometric type code for Visible Light Face
+    private static readonly string[] BioTemplateTables = ["pers_biotemplate", "biodata"];
 
     public Task<IReadOnlyDictionary<string, DeviceUserTemplates>> GetTemplatesAsync(
         string ipAddress, int port, IReadOnlyList<string> deviceUserIds)
@@ -104,6 +107,9 @@ public class ZkemkeeperDeviceClient : IZkDeviceClient
             var zk = Connect(ipAddress, port);
             try
             {
+                var requestedIds = new HashSet<string>(deviceUserIds, StringComparer.Ordinal);
+                var visibleLightByUser = ReadVisibleLightFaces(zk, ipAddress, port, requestedIds);
+
                 var result = new Dictionary<string, DeviceUserTemplates>();
                 foreach (var deviceUserId in deviceUserIds)
                 {
@@ -118,16 +124,24 @@ public class ZkemkeeperDeviceClient : IZkDeviceClient
                         }
                     }
 
+                    visibleLightByUser.TryGetValue(deviceUserId, out var visibleLightFaces);
+                    visibleLightFaces ??= [];
+
+                    // Fallback to legacy GetUserFaceStr (index 50) for non-Visible-Light terminals
+                    // when the device did not return a Type=9 Visible Light face template.
                     var faces = new List<DeviceTemplateRecord>();
-                    var faceData = string.Empty;
-                    var faceLength = 0;
-                    if (zk.GetUserFaceStr(MachineNumber, deviceUserId, FaceIndex, ref faceData, ref faceLength)
-                        && faceLength > 0)
+                    if (visibleLightFaces.Count == 0)
                     {
-                        faces.Add(new DeviceTemplateRecord(TemplateKind.Face, FaceIndex, 0, faceData));
+                        var faceData = string.Empty;
+                        var faceLength = 0;
+                        if (zk.GetUserFaceStr(MachineNumber, deviceUserId, LegacyFaceIndex, ref faceData, ref faceLength)
+                            && faceLength > 0)
+                        {
+                            faces.Add(new DeviceTemplateRecord(TemplateKind.Face, LegacyFaceIndex, 0, faceData));
+                        }
                     }
 
-                    var templates = new DeviceUserTemplates(fingerprints, faces);
+                    var templates = new DeviceUserTemplates(fingerprints, faces, visibleLightFaces);
                     if (!templates.IsEmpty)
                     {
                         result[deviceUserId] = templates;
@@ -152,6 +166,8 @@ public class ZkemkeeperDeviceClient : IZkDeviceClient
             var zk = Connect(ipAddress, port);
             try
             {
+                zk.BASE64 = 1;
+
                 // Disable the device while writing so an in-progress finger/face
                 // scan can't race the enrollment write for the same user.
                 zk.EnableDevice(MachineNumber, false);
@@ -183,6 +199,12 @@ public class ZkemkeeperDeviceClient : IZkDeviceClient
                         templatesOk &= zk.SetUserFaceStr(MachineNumber, user.DeviceUserId, face.Index, face.Data, face.Data.Length);
                     }
 
+                    foreach (var vlFace in templates.VisibleLightFaces)
+                    {
+                        var wroteVlFace = WriteVisibleLightFace(zk, ipAddress, port, user.DeviceUserId, vlFace);
+                        templatesOk &= wroteVlFace;
+                    }
+
                     onProgress(user.DeviceUserId, templatesOk);
                 }
 
@@ -194,6 +216,175 @@ public class ZkemkeeperDeviceClient : IZkDeviceClient
                 zk.Disconnect();
             }
         });
+    }
+
+    // Visible Light terminals (e.g., SpeedFace-V5L) store face templates in the
+    // unified biometric table (pers_biotemplate or biodata) with Type=9 rather than
+    // legacy GetUserFaceStr. Read once per transfer batch and index by user PIN.
+    private Dictionary<string, List<VisibleLightFaceRecord>> ReadVisibleLightFaces(
+        CZKEMClass zk, string ipAddress, int port, HashSet<string> requestedIds)
+    {
+        var byUser = new Dictionary<string, List<VisibleLightFaceRecord>>(StringComparer.Ordinal);
+        zk.BASE64 = 1;
+
+        foreach (var tableName in BioTemplateTables)
+        {
+            var buffer = string.Empty;
+            var ok = zk.SSR_GetDeviceData(
+                MachineNumber, out buffer, BioTemplateBufferSize, tableName, "*", $"Type={VisibleLightFaceType}", string.Empty);
+
+            if (!ok || string.IsNullOrWhiteSpace(buffer))
+            {
+                // Some firmware builds reject filter expressions on SSR_GetDeviceData;
+                // retry unfiltered and filter Type=9 in memory.
+                ok = zk.SSR_GetDeviceData(
+                    MachineNumber, out buffer, BioTemplateBufferSize, tableName, "*", string.Empty, string.Empty);
+            }
+
+            if (!ok)
+            {
+                var err = 0;
+                zk.GetLastError(ref err);
+                logger.LogDebug(
+                    "SSR_GetDeviceData({Table}) on {Ip}:{Port} returned false (SDK error {Error})",
+                    tableName, ipAddress, port, err);
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(buffer)) continue;
+
+            var count = ParseBioTemplateBuffer(tableName, buffer, requestedIds, byUser);
+            logger.LogInformation(
+                "Read {Count} Visible Light face template(s) from {Table} on {Ip}:{Port}",
+                count, tableName, ipAddress, port);
+
+            // Stop at the first table that responded successfully (even if 0 requested
+            // users had faces) so we don't duplicate rows across table aliases.
+            break;
+        }
+
+        return byUser;
+    }
+
+    private bool WriteVisibleLightFace(
+        CZKEMClass zk, string ipAddress, int port, string deviceUserId, VisibleLightFaceRecord vlFace)
+    {
+        if (zk.SSR_SetDeviceData(MachineNumber, vlFace.TableName, vlFace.RowData, string.Empty))
+        {
+            return true;
+        }
+
+        var firstErr = 0;
+        zk.GetLastError(ref firstErr);
+
+        // If the target firmware expects the alternate table alias (pers_biotemplate vs biodata),
+        // retry once with the other name before failing.
+        foreach (var altTable in BioTemplateTables)
+        {
+            if (string.Equals(altTable, vlFace.TableName, StringComparison.OrdinalIgnoreCase)) continue;
+            if (zk.SSR_SetDeviceData(MachineNumber, altTable, vlFace.RowData, string.Empty))
+            {
+                return true;
+            }
+        }
+
+        logger.LogWarning(
+            "Failed to write Visible Light face template for user {UserId} to {Ip}:{Port} via {Table} (SDK error {Error})",
+            deviceUserId, ipAddress, port, vlFace.TableName, firstErr);
+        return false;
+    }
+
+    internal static int ParseBioTemplateBuffer(
+        string tableName,
+        string buffer,
+        HashSet<string> requestedIds,
+        Dictionary<string, List<VisibleLightFaceRecord>> byUser)
+    {
+        var lines = buffer.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries);
+        if (lines.Length == 0) return 0;
+
+        var added = 0;
+
+        // Format A: Key=Value pairs per line (e.g., Pin=1001\tValid=1\t...\tType=9\t...\tTmp=...)
+        if (lines[0].Contains('='))
+        {
+            foreach (var rawLine in lines)
+            {
+                var delimiter = rawLine.Contains('\t') ? '\t' : ',';
+                var parts = rawLine.Split(delimiter, StringSplitOptions.RemoveEmptyEntries);
+                string? pin = null;
+                string? type = null;
+                string? tmp = null;
+
+                foreach (var part in parts)
+                {
+                    var eq = part.IndexOf('=');
+                    if (eq <= 0) continue;
+                    var key = part[..eq].Trim();
+                    var val = part[(eq + 1)..].Trim();
+
+                    if (key.Equals("Pin", StringComparison.OrdinalIgnoreCase)) pin = val;
+                    else if (key.Equals("Type", StringComparison.OrdinalIgnoreCase)) type = val;
+                    else if (key.Equals("Tmp", StringComparison.OrdinalIgnoreCase)) tmp = val;
+                }
+
+                if (pin is null || type != VisibleLightFaceType || string.IsNullOrEmpty(tmp)) continue;
+                if (!requestedIds.Contains(pin)) continue;
+
+                var normalizedRow = delimiter == '\t' ? rawLine.Trim() : string.Join('\t', parts);
+                AddVisibleLightFace(byUser, pin, new VisibleLightFaceRecord(tableName, normalizedRow));
+                added++;
+            }
+
+            return added;
+        }
+
+        // Format B: Header line followed by delimited data rows (standard SSR_GetDeviceData output)
+        var headerLine = lines[0];
+        var sep = headerLine.Contains('\t') ? '\t' : ',';
+        var headers = headerLine.Split(sep).Select(h => h.Trim()).ToArray();
+
+        var pinIdx = Array.FindIndex(headers, h => h.Equals("Pin", StringComparison.OrdinalIgnoreCase));
+        var typeIdx = Array.FindIndex(headers, h => h.Equals("Type", StringComparison.OrdinalIgnoreCase));
+        var tmpIdx = Array.FindIndex(headers, h => h.Equals("Tmp", StringComparison.OrdinalIgnoreCase));
+        if (pinIdx < 0 || typeIdx < 0 || tmpIdx < 0) return 0;
+
+        for (var i = 1; i < lines.Length; i++)
+        {
+            var values = lines[i].Split(sep);
+            if (values.Length < headers.Length) continue;
+
+            var pin = values[pinIdx].Trim();
+            var type = values[typeIdx].Trim();
+            var tmp = values[tmpIdx].Trim();
+
+            if (type != VisibleLightFaceType || string.IsNullOrEmpty(tmp)) continue;
+            if (!requestedIds.Contains(pin)) continue;
+
+            var kvPairs = new string[headers.Length];
+            for (var col = 0; col < headers.Length; col++)
+            {
+                kvPairs[col] = $"{headers[col]}={values[col].Trim()}";
+            }
+
+            AddVisibleLightFace(byUser, pin, new VisibleLightFaceRecord(tableName, string.Join('\t', kvPairs)));
+            added++;
+        }
+
+        return added;
+    }
+
+    private static void AddVisibleLightFace(
+        Dictionary<string, List<VisibleLightFaceRecord>> byUser,
+        string pin,
+        VisibleLightFaceRecord record)
+    {
+        if (!byUser.TryGetValue(pin, out var list))
+        {
+            list = [];
+            byUser[pin] = list;
+        }
+        list.Add(record);
     }
 
     private static CZKEMClass Connect(string ipAddress, int port)
