@@ -134,6 +134,9 @@ export type TemplateTransferOutcome = {
   employeeName: string;
   success: boolean;
   error: string | null;
+  fingerprintsTransferred: number;
+  facesTransferred: number;
+  verified: boolean | null;
 };
 
 export type DeviceStatusSummary = {

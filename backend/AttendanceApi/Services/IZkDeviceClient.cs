@@ -30,6 +30,13 @@ public record DeviceUserTemplates(
     public bool IsEmpty => Fingerprints.Count == 0 && Faces.Count == 0 && VisibleLightFaces.Count == 0;
 }
 
+public record TemplateWriteResult(
+    string DeviceUserId,
+    bool Success,
+    int FingerprintsWritten,
+    int FacesWritten,
+    string? Error = null);
+
 // Talks to a single physical terminal over TCP:4370. Implementations connect
 // for the duration of one sync call and must disconnect when done, even on error.
 public interface IZkDeviceClient
@@ -52,5 +59,5 @@ public interface IZkDeviceClient
     Task WriteTemplatesAsync(
         string ipAddress, int port,
         IReadOnlyList<(DeviceUserRecord User, DeviceUserTemplates Templates)> users,
-        Action<string, bool> onProgress);
+        Action<TemplateWriteResult> onProgress);
 }

@@ -126,7 +126,15 @@ export function TransferForm({ devices }: { devices: Device[] }) {
             targetDeviceId: Number(targetDeviceId),
             employees: selectedEmployees,
           },
-          (outcome) => setResult((prev) => [...(prev ?? []), outcome]),
+          (outcome) =>
+            setResult((prev) => {
+              const list = prev ?? [];
+              const idx = list.findIndex((item) => item.deviceUserId === outcome.deviceUserId);
+              if (idx === -1) return [...list, outcome];
+              const next = [...list];
+              next[idx] = outcome;
+              return next;
+            }),
         );
         setSelectedIds(new Set());
       } catch (err: unknown) {
@@ -301,7 +309,9 @@ export function TransferForm({ devices }: { devices: Device[] }) {
           className="inline-flex items-center justify-center gap-2 rounded-md bg-ink px-4 py-2 text-sm font-medium text-ink-foreground transition-colors hover:bg-ink-hover disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isPending
-            ? `Transferring ${result?.length ?? 0} of ${transferTotal}…`
+            ? result && result.length >= transferTotal && transferTotal > 0
+              ? "Verifying on target…"
+              : `Transferring ${result?.length ?? 0} of ${transferTotal}…`
             : `Transfer ${selectedIds.size || ""} template${selectedIds.size === 1 ? "" : "s"}`}
         </button>
         {error && <span className="text-sm text-danger">{error}</span>}
@@ -322,36 +332,59 @@ export function TransferForm({ devices }: { devices: Device[] }) {
               <thead>
                 <tr className="border-b border-border-strong text-left text-xs font-medium tracking-wide text-muted uppercase">
                   <th className="px-4 py-3">Employee</th>
+                  <th className="px-4 py-3">Templates</th>
                   <th className="px-4 py-3">Result</th>
                 </tr>
               </thead>
               <tbody>
                 {result.length === 0 ? (
                   <tr>
-                    <td colSpan={2} className="px-4 py-6 text-center text-sm text-muted">
+                    <td colSpan={3} className="px-4 py-6 text-center text-sm text-muted">
                       {isPending ? "Starting transfer…" : "No employees were transferred."}
                     </td>
                   </tr>
                 ) : (
-                  result.map((outcome) => (
-                    <tr key={outcome.deviceUserId} className="border-b border-border last:border-0">
-                      <td className="px-4 py-3 font-medium text-foreground">{outcome.employeeName}</td>
-                      <td className="px-4 py-3">
-                        {outcome.success ? (
-                          <StatusPill tone="success">Transferred</StatusPill>
-                        ) : (
-                          <div className="flex flex-col gap-1">
-                            <StatusPill tone="danger">Failed</StatusPill>
-                            {outcome.error && <span className="text-xs text-muted">{outcome.error}</span>}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ))
+                  result.map((outcome) => {
+                    const hasTemplates = outcome.facesTransferred > 0 || outcome.fingerprintsTransferred > 0;
+                    const faceLabel = outcome.facesTransferred === 1 ? "1 face" : `${outcome.facesTransferred} faces`;
+                    const fpLabel =
+                      outcome.fingerprintsTransferred === 1
+                        ? "1 fingerprint"
+                        : `${outcome.fingerprintsTransferred} fingerprints`;
+
+                    return (
+                      <tr key={outcome.deviceUserId} className="border-b border-border last:border-0">
+                        <td className="px-4 py-3 font-medium text-foreground">{outcome.employeeName}</td>
+                        <td className="px-4 py-3 text-xs text-muted">
+                          {hasTemplates ? `${faceLabel}, ${fpLabel}` : "—"}
+                        </td>
+                        <td className="px-4 py-3">
+                          {!outcome.success ? (
+                            <div className="flex flex-col gap-1">
+                              <StatusPill tone="danger">Failed</StatusPill>
+                              {outcome.error && <span className="text-xs text-muted">{outcome.error}</span>}
+                            </div>
+                          ) : outcome.verified === true ? (
+                            <StatusPill tone="success">Verified</StatusPill>
+                          ) : outcome.verified === false ? (
+                            <div className="flex flex-col gap-1">
+                              <StatusPill tone="warning">Not verified</StatusPill>
+                              {outcome.error && <span className="text-xs text-muted">{outcome.error}</span>}
+                            </div>
+                          ) : (
+                            <div className="flex flex-col gap-1">
+                              <StatusPill tone="success">Transferred</StatusPill>
+                              {isPending && <span className="text-xs text-muted">Verifying on target…</span>}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
                 {isPending && result.length > 0 && result.length < transferTotal && (
                   <tr>
-                    <td colSpan={2} className="px-4 py-3 text-center text-xs text-muted">
+                    <td colSpan={3} className="px-4 py-3 text-center text-xs text-muted">
                       Transferring remaining {transferTotal - result.length}…
                     </td>
                   </tr>

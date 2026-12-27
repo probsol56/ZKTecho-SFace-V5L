@@ -159,7 +159,7 @@ public class ZkemkeeperDeviceClient(ILogger<ZkemkeeperDeviceClient> logger) : IZ
     public Task WriteTemplatesAsync(
         string ipAddress, int port,
         IReadOnlyList<(DeviceUserRecord User, DeviceUserTemplates Templates)> users,
-        Action<string, bool> onProgress)
+        Action<TemplateWriteResult> onProgress)
     {
         return Task.Run(() =>
         {
@@ -183,29 +183,65 @@ public class ZkemkeeperDeviceClient(ILogger<ZkemkeeperDeviceClient> logger) : IZ
                     var userOk = zk.SSR_SetUserInfo(MachineNumber, user.DeviceUserId, user.Name, string.Empty, user.Role, true);
                     if (!userOk)
                     {
-                        onProgress(user.DeviceUserId, false);
+                        onProgress(new TemplateWriteResult(
+                            user.DeviceUserId, false, 0, 0, "Failed to create or update user on the target device."));
                         continue;
                     }
 
-                    var templatesOk = true;
+                    var fingerprintsWritten = 0;
+                    var fingerprintsOk = true;
                     foreach (var fingerprint in templates.Fingerprints)
                     {
-                        templatesOk &= zk.SetUserTmpExStr(
-                            MachineNumber, user.DeviceUserId, fingerprint.Index, fingerprint.Flag, fingerprint.Data);
+                        if (zk.SetUserTmpExStr(
+                                MachineNumber, user.DeviceUserId, fingerprint.Index, fingerprint.Flag, fingerprint.Data))
+                        {
+                            fingerprintsWritten++;
+                        }
+                        else
+                        {
+                            fingerprintsOk = false;
+                        }
                     }
 
+                    var facesWritten = 0;
+                    var facesOk = true;
                     foreach (var face in templates.Faces)
                     {
-                        templatesOk &= zk.SetUserFaceStr(MachineNumber, user.DeviceUserId, face.Index, face.Data, face.Data.Length);
+                        if (zk.SetUserFaceStr(MachineNumber, user.DeviceUserId, face.Index, face.Data, face.Data.Length))
+                        {
+                            facesWritten++;
+                        }
+                        else
+                        {
+                            facesOk = false;
+                        }
                     }
 
                     foreach (var vlFace in templates.VisibleLightFaces)
                     {
-                        var wroteVlFace = WriteVisibleLightFace(zk, ipAddress, port, user.DeviceUserId, vlFace);
-                        templatesOk &= wroteVlFace;
+                        if (WriteVisibleLightFace(zk, ipAddress, port, user.DeviceUserId, vlFace))
+                        {
+                            facesWritten++;
+                        }
+                        else
+                        {
+                            facesOk = false;
+                        }
                     }
 
-                    onProgress(user.DeviceUserId, templatesOk);
+                    var allOk = fingerprintsOk && facesOk;
+                    string? error = null;
+                    if (!allOk)
+                    {
+                        error = !facesOk && !fingerprintsOk
+                            ? "Failed to write fingerprint and face templates to the target device."
+                            : !facesOk
+                                ? "Failed to write face template to the target device."
+                                : "Failed to write fingerprint template(s) to the target device.";
+                    }
+
+                    onProgress(new TemplateWriteResult(
+                        user.DeviceUserId, allOk, fingerprintsWritten, facesWritten, error));
                 }
 
                 zk.RefreshData(MachineNumber);
