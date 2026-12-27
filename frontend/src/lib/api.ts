@@ -139,6 +139,54 @@ export type TemplateTransferOutcome = {
   verified: boolean | null;
 };
 
+export type AdmsDeviceTemplateSummary = {
+  deviceId: number;
+  serialNumber: string | null;
+  lastAdmsContactAt: string | null;
+  totalFaceTemplates: number;
+  pendingCommands: number;
+  faceUserIds: string[];
+};
+
+export type AdmsTransferEmployeeStatus = {
+  deviceUserId: string;
+  employeeName: string;
+  faceCommands: number;
+  fingerprintCommands: number;
+  status: string;
+  error: string | null;
+};
+
+export type QueueAdmsTransferResponse = {
+  batchId: string;
+  queuedCommands: number;
+  employees: AdmsTransferEmployeeStatus[];
+};
+
+export type AdmsCommandStatus = "Pending" | "Sent" | "Succeeded" | "Failed";
+
+export type AdmsBatchCommandItem = {
+  id: number;
+  deviceUserId: string | null;
+  description: string;
+  status: AdmsCommandStatus;
+  returnCode: number | null;
+  createdAt: string;
+  sentAt: string | null;
+  completedAt: string | null;
+};
+
+export type AdmsBatchStatusResponse = {
+  batchId: string;
+  totalCommands: number;
+  pendingCommands: number;
+  sentCommands: number;
+  succeededCommands: number;
+  failedCommands: number;
+  isComplete: boolean;
+  commands: AdmsBatchCommandItem[];
+};
+
 export type DeviceStatusSummary = {
   id: number;
   name: string;
@@ -373,6 +421,31 @@ export function syncDevice(id: number) {
 
 export function getDeviceLiveUsers(deviceId: number) {
   return apiFetch<DeviceUser[]>(`/api/devices/${deviceId}/live-users`);
+}
+
+export function getAdmsTemplateSummary(deviceId: number) {
+  return apiFetch<AdmsDeviceTemplateSummary>(`/api/devices/${deviceId}/adms-templates`);
+}
+
+export function pullAdmsTemplates(deviceId: number) {
+  return apiFetch<{ queuedCommands: number }>(`/api/devices/${deviceId}/adms-pull-templates`, {
+    method: "POST",
+  });
+}
+
+export function queueAdmsTemplateTransfer(input: {
+  sourceDeviceId: number;
+  targetDeviceId: number;
+  employees: DeviceUser[];
+}) {
+  return apiFetch<QueueAdmsTransferResponse>("/api/devices/adms-transfer-templates", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function getAdmsTransferBatch(batchId: string) {
+  return apiFetch<AdmsBatchStatusResponse>(`/api/devices/adms-transfer-batches/${encodeURIComponent(batchId)}`);
 }
 
 export function getEmployees(params: { locationId?: number; page?: number; pageSize?: number } = {}) {

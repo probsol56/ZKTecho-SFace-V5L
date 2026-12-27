@@ -81,6 +81,7 @@ public class DevicesController(
     AttendanceDbContext db,
     DeviceSyncService syncService,
     DeviceTemplateTransferService transferService,
+    AdmsTemplateService admsTemplates,
     IZkDeviceClient deviceClient) : ControllerBase
 {
     private static readonly JsonSerializerOptions SseJsonOptions = new(JsonSerializerDefaults.Web);
@@ -270,5 +271,73 @@ public class DevicesController(
         {
             return StatusCode(StatusCodes.Status502BadGateway, ex.Message);
         }
+    }
+
+    [HttpGet("{id:int}/adms-templates")]
+    public async Task<ActionResult<AdmsDeviceTemplateSummary>> GetAdmsTemplateSummary(int id, CancellationToken ct)
+    {
+        try
+        {
+            return Ok(await admsTemplates.GetDeviceSummaryAsync(id, ct));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+    }
+
+    [HttpPost("{id:int}/adms-pull-templates")]
+    public async Task<ActionResult<object>> PullAdmsTemplates(int id, CancellationToken ct)
+    {
+        try
+        {
+            var queued = await admsTemplates.QueuePullTemplatesAsync(id, ct);
+            return Ok(new { queuedCommands = queued });
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(ex.Message);
+        }
+    }
+
+    [HttpPost("adms-transfer-templates")]
+    public async Task<ActionResult<QueueAdmsTransferResponse>> QueueAdmsTransfer(
+        TransferTemplatesRequest request, CancellationToken ct)
+    {
+        if (request.Employees.Count == 0)
+        {
+            return BadRequest("At least one employee is required.");
+        }
+
+        try
+        {
+            var result = await admsTemplates.QueueTransferAsync(
+                request.SourceDeviceId, request.TargetDeviceId, request.Employees, ct);
+            return Ok(result);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(ex.Message);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ex.Message);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(ex.Message);
+        }
+    }
+
+    [HttpGet("adms-transfer-batches/{batchId}")]
+    public async Task<ActionResult<AdmsBatchStatusResponse>> GetAdmsTransferBatch(
+        string batchId, CancellationToken ct)
+    {
+        var status = await admsTemplates.GetBatchStatusAsync(batchId, ct);
+        return status is null ? NotFound() : Ok(status);
     }
 }

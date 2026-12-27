@@ -36,6 +36,7 @@ builder.Services.AddDbContext<AttendanceDbContext>(options =>
 builder.Services.AddScoped<IZkDeviceClient, ZkemkeeperDeviceClient>();
 builder.Services.AddScoped<DeviceSyncService>();
 builder.Services.AddScoped<DeviceTemplateTransferService>();
+builder.Services.AddScoped<AdmsTemplateService>();
 builder.Services.AddScoped<AttendanceDayService>();
 builder.Services.AddScoped<AgentCommandService>();
 builder.Services.AddScoped<ProcessJobService>();

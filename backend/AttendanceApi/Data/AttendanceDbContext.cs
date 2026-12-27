@@ -18,6 +18,8 @@ public class AttendanceDbContext(DbContextOptions<AttendanceDbContext> options) 
     public DbSet<ProcessJobStep> ProcessJobSteps => Set<ProcessJobStep>();
     public DbSet<AppUser> AppUsers => Set<AppUser>();
     public DbSet<UserSession> UserSessions => Set<UserSession>();
+    public DbSet<DeviceBiometricTemplate> DeviceBiometricTemplates => Set<DeviceBiometricTemplate>();
+    public DbSet<AdmsCommand> AdmsCommands => Set<AdmsCommand>();
 
     // Every DateTime in this model is a UTC instant. SQL Server's datetime2 stores no
     // offset, so values read back as DateTimeKind.Unspecified - and serialize to JSON
@@ -217,6 +219,31 @@ public class AttendanceDbContext(DbContextOptions<AttendanceDbContext> options) 
             entity.HasOne(d => d.Employee)
                 .WithMany()
                 .HasForeignKey(d => d.EmployeeId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DeviceBiometricTemplate>(entity =>
+        {
+            entity.HasIndex(t => new { t.DeviceId, t.DeviceUserId, t.Kind, t.BioType, t.SlotIndex }).IsUnique();
+            entity.Property(t => t.DeviceUserId).HasMaxLength(50);
+
+            entity.HasOne(t => t.Device)
+                .WithMany()
+                .HasForeignKey(t => t.DeviceId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<AdmsCommand>(entity =>
+        {
+            entity.HasIndex(c => new { c.DeviceId, c.Status });
+            entity.HasIndex(c => c.BatchId);
+            entity.Property(c => c.Description).HasMaxLength(200);
+            entity.Property(c => c.DeviceUserId).HasMaxLength(50);
+            entity.Property(c => c.BatchId).HasMaxLength(64);
+
+            entity.HasOne(c => c.Device)
+                .WithMany()
+                .HasForeignKey(c => c.DeviceId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }

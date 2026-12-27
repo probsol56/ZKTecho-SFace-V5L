@@ -1,12 +1,25 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
-import type { Device, DeviceUser, TemplateTransferOutcome } from "@/lib/api";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import type {
+  AdmsBatchStatusResponse,
+  AdmsDeviceTemplateSummary,
+  Device,
+  DeviceUser,
+  QueueAdmsTransferResponse,
+  TemplateTransferOutcome,
+} from "@/lib/api";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { TableSkeleton } from "@/components/ui/Skeleton";
-import { connectToDeviceAction } from "./actions";
+import {
+  connectToDeviceAction,
+  getAdmsTemplateSummaryAction,
+  getAdmsTransferBatchAction,
+  pullAdmsTemplatesAction,
+  queueAdmsTransferAction,
+} from "./actions";
 import { runTemplateTransfer, SessionEndedError } from "./transferStream";
 
 const selectClasses =
@@ -32,6 +45,42 @@ export function TransferForm({ devices }: { devices: Device[] }) {
   const [result, setResult] = useState<TemplateTransferOutcome[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [admsSummary, setAdmsSummary] = useState<AdmsDeviceTemplateSummary | null>(null);
+  const [admsPullNotice, setAdmsPullNotice] = useState<string | null>(null);
+  const [isPullingAdms, startPullingAdms] = useTransition();
+  const [isQueueingAdms, startQueueingAdms] = useTransition();
+  const [admsQueued, setAdmsQueued] = useState<QueueAdmsTransferResponse | null>(null);
+  const [admsBatch, setAdmsBatch] = useState<AdmsBatchStatusResponse | null>(null);
+  const [admsError, setAdmsError] = useState<string | null>(null);
+
+  const admsFaceUserSet = useMemo(
+    () => new Set(admsSummary?.faceUserIds ?? []),
+    [admsSummary],
+  );
+
+  // Poll ADMS batch status every 3s until the target terminal acknowledges all commands.
+  useEffect(() => {
+    if (!admsQueued || admsQueued.queuedCommands === 0) return;
+    if (admsBatch?.isComplete) return;
+
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const res = await getAdmsTransferBatchAction(admsQueued.batchId);
+        if (!cancelled && res.ok) setAdmsBatch(res.data);
+      } catch {
+        // Ignore transient poll errors; next tick will retry.
+      }
+    };
+
+    void poll();
+    const timer = setInterval(poll, 3000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [admsQueued, admsBatch?.isComplete]);
+
   // Employees shown must always match the device actually connected to - if
   // the user switches away from it, disconnects, or reconnects, the previous
   // device's list can no longer be trusted and has to be cleared or re-fetched.
@@ -43,6 +92,11 @@ export function TransferForm({ devices }: { devices: Device[] }) {
     setSearch("");
     setResult(null);
     setError(null);
+    setAdmsSummary(null);
+    setAdmsPullNotice(null);
+    setAdmsQueued(null);
+    setAdmsBatch(null);
+    setAdmsError(null);
   };
 
   const handleSourceDeviceChange = (nextSourceDeviceId: string) => {
@@ -62,13 +116,67 @@ export function TransferForm({ devices }: { devices: Device[] }) {
     setConnectError(null);
     startConnecting(async () => {
       try {
-        const users = await connectToDeviceAction(Number(sourceDeviceId));
+        const [users, summaryRes] = await Promise.all([
+          connectToDeviceAction(Number(sourceDeviceId)),
+          getAdmsTemplateSummaryAction(Number(sourceDeviceId)),
+        ]);
         setSourceEmployees(users);
+        setAdmsSummary(summaryRes.ok ? summaryRes.data : null);
         setStatus("connected");
       } catch (err) {
         setStatus("error");
         setConnectError(err instanceof Error ? err.message : "Could not connect to device.");
       }
+    });
+  };
+
+  const handlePullAdmsFaces = () => {
+    if (sourceDeviceId === "") return;
+    setAdmsError(null);
+    setAdmsPullNotice(null);
+    startPullingAdms(async () => {
+      const res = await pullAdmsTemplatesAction(Number(sourceDeviceId));
+      if (!res.ok) {
+        setAdmsError(res.error);
+        return;
+      }
+      setAdmsPullNotice(
+        `Queued ${res.data.queuedCommands} ADMS sync commands. Wait ~30s for the source device to poll, then click Refresh.`,
+      );
+      const summaryRes = await getAdmsTemplateSummaryAction(Number(sourceDeviceId));
+      if (summaryRes.ok) setAdmsSummary(summaryRes.data);
+    });
+  };
+
+  const handleRefreshAdmsSummary = () => {
+    if (sourceDeviceId === "") return;
+    setAdmsError(null);
+    startPullingAdms(async () => {
+      const summaryRes = await getAdmsTemplateSummaryAction(Number(sourceDeviceId));
+      if (!summaryRes.ok) {
+        setAdmsError(summaryRes.error);
+        return;
+      }
+      setAdmsSummary(summaryRes.data);
+    });
+  };
+
+  const handleAdmsTransfer = () => {
+    setAdmsError(null);
+    setAdmsQueued(null);
+    setAdmsBatch(null);
+    const selectedEmployees = sourceEmployees.filter((e) => selectedIds.has(e.deviceUserId));
+    startQueueingAdms(async () => {
+      const res = await queueAdmsTransferAction({
+        sourceDeviceId: Number(sourceDeviceId),
+        targetDeviceId: Number(targetDeviceId),
+        employees: selectedEmployees,
+      });
+      if (!res.ok) {
+        setAdmsError(res.error);
+        return;
+      }
+      setAdmsQueued(res.data);
     });
   };
 
@@ -231,6 +339,39 @@ export function TransferForm({ devices }: { devices: Device[] }) {
           </label>
         </div>
 
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-background px-4 py-3 text-xs">
+          <div className="flex flex-col gap-0.5">
+            <span className="font-medium text-foreground">
+              Visible Light Face Sync (ADMS):{" "}
+              {admsSummary ? `${admsSummary.totalFaceTemplates} face(s) cached` : "Connect to check"}
+            </span>
+            <span className="text-muted">
+              SpeedFace-V5L face templates transfer via ADMS Cloud Server Setting (serial number required on both devices).
+            </span>
+            {admsPullNotice && <span className="text-success">{admsPullNotice}</span>}
+          </div>
+          {status === "connected" && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handlePullAdmsFaces}
+                disabled={isPullingAdms}
+                className="rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-background disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isPullingAdms ? "Working…" : "Pull faces (ADMS)"}
+              </button>
+              <button
+                type="button"
+                onClick={handleRefreshAdmsSummary}
+                disabled={isPullingAdms}
+                className="rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Refresh
+              </button>
+            </div>
+          )}
+        </div>
+
         <div className="rounded-md border border-border">
           {status === "idle" || status === "error" ? (
             <EmptyState
@@ -290,7 +431,11 @@ export function TransferForm({ devices }: { devices: Device[] }) {
                         <td className="px-4 py-2.5 font-medium text-foreground">{employee.name}</td>
                         <td className="px-4 py-2.5 font-mono text-xs text-muted">{employee.deviceUserId}</td>
                         <td className="px-4 py-2.5 text-xs text-muted">{employee.cardNumber ?? "—"}</td>
-                        <td className="px-4 py-2.5" />
+                        <td className="px-4 py-2.5 text-right">
+                          {admsFaceUserSet.has(employee.deviceUserId) ? (
+                            <StatusPill tone="success">Face (ADMS)</StatusPill>
+                          ) : null}
+                        </td>
                       </tr>
                     ))
                   )}
@@ -301,7 +446,7 @@ export function TransferForm({ devices }: { devices: Device[] }) {
         </div>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
           onClick={handleSubmit}
@@ -312,10 +457,89 @@ export function TransferForm({ devices }: { devices: Device[] }) {
             ? result && result.length >= transferTotal && transferTotal > 0
               ? "Verifying on target…"
               : `Transferring ${result?.length ?? 0} of ${transferTotal}…`
-            : `Transfer ${selectedIds.size || ""} template${selectedIds.size === 1 ? "" : "s"}`}
+            : `Transfer fingerprints (Direct)`}
+        </button>
+        <button
+          type="button"
+          onClick={handleAdmsTransfer}
+          disabled={!canSubmit || isQueueingAdms}
+          className="inline-flex items-center justify-center gap-2 rounded-md border border-border-strong bg-surface px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-background disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {isQueueingAdms ? "Queueing ADMS…" : "Transfer faces (ADMS)"}
         </button>
         {error && <span className="text-sm text-danger">{error}</span>}
+        {admsError && <span className="text-sm text-danger">{admsError}</span>}
       </div>
+
+      {admsQueued && (
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between text-xs text-muted">
+            <span className="font-medium text-foreground">
+              ADMS Face Transfer{" "}
+              {admsBatch
+                ? `(${admsBatch.succeededCommands}/${admsBatch.totalCommands} confirmed, ${admsBatch.failedCommands} failed)`
+                : `(${admsQueued.queuedCommands} command(s) queued)`}
+            </span>
+            {admsQueued.queuedCommands > 0 && !admsBatch?.isComplete && (
+              <span>Waiting for target terminal to poll /iclock/getrequest…</span>
+            )}
+          </div>
+          <div className="rounded-md border border-border">
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-border-strong text-left text-xs font-medium tracking-wide text-muted uppercase">
+                  <th className="px-4 py-3">Employee</th>
+                  <th className="px-4 py-3">ADMS Payload</th>
+                  <th className="px-4 py-3">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {admsQueued.employees.map((emp) => {
+                  const empCmds = admsBatch?.commands.filter((c) => c.deviceUserId === emp.deviceUserId) ?? [];
+                  const hasFailed = empCmds.some((c) => c.status === "Failed");
+                  const allDone = empCmds.length > 0 && empCmds.every((c) => c.status === "Succeeded");
+                  const anySent = empCmds.some((c) => c.status === "Sent" || c.status === "Succeeded");
+
+                  return (
+                    <tr key={emp.deviceUserId} className="border-b border-border last:border-0">
+                      <td className="px-4 py-3 font-medium text-foreground">{emp.employeeName}</td>
+                      <td className="px-4 py-3 text-xs text-muted">
+                        {emp.faceCommands > 0 || emp.fingerprintCommands > 0
+                          ? `${emp.faceCommands} face(s), ${emp.fingerprintCommands} fingerprint(s)`
+                          : "—"}
+                      </td>
+                      <td className="px-4 py-3">
+                        {emp.status === "Skipped" ? (
+                          <div className="flex flex-col gap-1">
+                            <StatusPill tone="warning">Skipped</StatusPill>
+                            {emp.error && <span className="text-xs text-muted">{emp.error}</span>}
+                          </div>
+                        ) : hasFailed ? (
+                          <div className="flex flex-col gap-1">
+                            <StatusPill tone="danger">Failed on device</StatusPill>
+                            <span className="text-xs text-muted">
+                              {empCmds
+                                .filter((c) => c.status === "Failed")
+                                .map((c) => `${c.description} (Return=${c.returnCode})`)
+                                .join("; ")}
+                            </span>
+                          </div>
+                        ) : allDone ? (
+                          <StatusPill tone="success">Confirmed by device</StatusPill>
+                        ) : anySent ? (
+                          <StatusPill tone="neutral">Sent to device…</StatusPill>
+                        ) : (
+                          <StatusPill tone="neutral">Queued (waiting for poll)</StatusPill>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {result && (
         <div className="flex flex-col gap-2">
@@ -327,7 +551,40 @@ export function TransferForm({ devices }: { devices: Device[] }) {
               />
             </div>
           )}
-          <div className="rounded-md border border-border">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-background px-4 py-3 text-xs">
+          <div className="flex flex-col gap-0.5">
+            <span className="font-medium text-foreground">
+              Visible Light Face Sync (ADMS):{" "}
+              {admsSummary ? `${admsSummary.totalFaceTemplates} face(s) cached` : "Connect to check"}
+            </span>
+            <span className="text-muted">
+              SpeedFace-V5L face templates transfer via ADMS Cloud Server Setting (serial number required on both devices).
+            </span>
+            {admsPullNotice && <span className="text-success">{admsPullNotice}</span>}
+          </div>
+          {status === "connected" && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handlePullAdmsFaces}
+                disabled={isPullingAdms}
+                className="rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-background disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isPullingAdms ? "Working…" : "Pull faces (ADMS)"}
+              </button>
+              <button
+                type="button"
+                onClick={handleRefreshAdmsSummary}
+                disabled={isPullingAdms}
+                className="rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Refresh
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-md border border-border">
             <table className="w-full border-collapse text-sm">
               <thead>
                 <tr className="border-b border-border-strong text-left text-xs font-medium tracking-wide text-muted uppercase">

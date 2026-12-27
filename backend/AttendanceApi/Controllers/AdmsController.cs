@@ -22,7 +22,11 @@ namespace AttendanceApi.Controllers;
 [AllowAnonymous]
 [ApiController]
 [Route("iclock")]
-public class AdmsController(AttendanceDbContext db, DeviceSyncService syncService, ILogger<AdmsController> logger)
+public class AdmsController(
+    AttendanceDbContext db,
+    DeviceSyncService syncService,
+    AdmsTemplateService admsTemplates,
+    ILogger<AdmsController> logger)
     : ControllerBase
 {
     // Terminals send a fixed, culture-free layout; parsing with the host's current
@@ -48,7 +52,7 @@ public class AdmsController(AttendanceDbContext db, DeviceSyncService syncServic
             "OpStamp=9999",
             "ErrorDelay=30",
             "Delay=30",
-            "TransFlag=1111000000",
+            "TransFlag=1111111111",
             "Realtime=1",
             "Encrypt=0");
         return Content(config + "\n", "text/plain");
@@ -88,9 +92,22 @@ public class AdmsController(AttendanceDbContext db, DeviceSyncService syncServic
             case "OPERLOG":
                 var users = ParseUserRecords(body);
                 var upserted = await syncService.UpsertEmployeesAsync(device.LocationId, users, ct);
+                var opTemplates = AdmsTemplateService.ParseBiometricLines(body, table);
+                var opSaved = await admsTemplates.UpsertTemplatesAsync(device.Id, opTemplates, ct);
                 logger.LogInformation(
-                    "ADMS OPERLOG push from {DeviceName} ({SerialNumber}): {Upserted} users",
-                    device.Name, serialNumber, upserted);
+                    "ADMS OPERLOG push from {DeviceName} ({SerialNumber}): {Upserted} users, {Templates} biometric template(s)",
+                    device.Name, serialNumber, upserted, opSaved);
+                break;
+
+            case "BIOPHOTO":
+            case "biophoto":
+            case "BIODATA":
+            case "biodata":
+                var bioTemplates = AdmsTemplateService.ParseBiometricLines(body, table);
+                var bioSaved = await admsTemplates.UpsertTemplatesAsync(device.Id, bioTemplates, ct);
+                logger.LogInformation(
+                    "ADMS {Table} push from {DeviceName} ({SerialNumber}): {Templates} biometric template(s) saved",
+                    table, device.Name, serialNumber, bioSaved);
                 break;
 
             default:
@@ -125,20 +142,49 @@ public class AdmsController(AttendanceDbContext db, DeviceSyncService syncServic
         return Content("OK", "text/plain");
     }
 
-    // Command polling: device asks "do you have anything for me?" - we never
-    // queue commands (no ClearGeneralLogData/remote-command support yet), so
-    // always answer with no pending commands.
-    [HttpGet("getrequest")]
-    public IActionResult GetRequest([FromQuery(Name = "SN")] string serialNumber)
+    // Query response upload: POST /iclock/querydata?SN=...&type=tabledata&tablename=BIOPHOTO|BIODATA
+    [HttpPost("querydata")]
+    public async Task<IActionResult> QueryData(
+        [FromQuery(Name = "SN")] string serialNumber,
+        [FromQuery(Name = "tablename")] string? tableName,
+        CancellationToken ct)
     {
+        using var reader = new StreamReader(Request.Body);
+        var body = await reader.ReadToEndAsync(ct);
+
+        var device = await db.Devices.FirstOrDefaultAsync(d => d.SerialNumber == serialNumber, ct);
+        if (device is null)
+        {
+            logger.LogWarning("ADMS querydata from unregistered device SN={SerialNumber}", serialNumber);
+            return Content("OK", "text/plain");
+        }
+
+        var templates = AdmsTemplateService.ParseBiometricLines(body, tableName);
+        var saved = await admsTemplates.UpsertTemplatesAsync(device.Id, templates, ct);
+        logger.LogInformation(
+            "ADMS querydata from {DeviceName} ({SerialNumber}, table={Table}): {Saved} biometric template(s) saved ({Length} bytes)",
+            device.Name, serialNumber, tableName, saved, body.Length);
+
         return Content("OK", "text/plain");
     }
 
-    // Command result acknowledgement - accepted for protocol completeness even
-    // though we never issue commands for the device to report back on.
-    [HttpPost("devicecmd")]
-    public IActionResult DeviceCmd([FromQuery(Name = "SN")] string serialNumber)
+    // Command polling: device asks "do you have anything for me?" - delivers queued
+    // ADMS commands (e.g., DATA QUERY / DATA UPDATE BIOPHOTO) as "C:<Id>:<Cmd>".
+    [HttpGet("getrequest")]
+    public async Task<IActionResult> GetRequest([FromQuery(Name = "SN")] string serialNumber, CancellationToken ct)
     {
+        var payload = await admsTemplates.DequeueCommandsForDeviceAsync(serialNumber, ct);
+        return Content(payload, "text/plain");
+    }
+
+    // Command result acknowledgement: device posts "ID=<cmdId>&Return=<code>&CMD=..."
+    // after executing each queued command.
+    [HttpPost("devicecmd")]
+    public async Task<IActionResult> DeviceCmd([FromQuery(Name = "SN")] string serialNumber, CancellationToken ct)
+    {
+        using var reader = new StreamReader(Request.Body);
+        var body = await reader.ReadToEndAsync(ct);
+        await admsTemplates.AcknowledgeCommandsAsync(serialNumber, body, ct);
         return Content("OK", "text/plain");
     }
 
