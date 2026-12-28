@@ -89,6 +89,26 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi().AllowAnonymous();
 }
 
+// Log every /iclock/* request before auth/routing so we can see the exact path,
+// query string, and status code sent by ADMS terminals (including unknown paths).
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/iclock"))
+    {
+        await next();
+        app.Logger.LogInformation(
+            "ADMS HTTP {Method} {Path}{QueryString} from {RemoteIp} -> {StatusCode}",
+            context.Request.Method,
+            context.Request.Path,
+            context.Request.QueryString,
+            context.Connection.RemoteIpAddress,
+            context.Response.StatusCode);
+        return;
+    }
+
+    await next();
+});
+
 // ZK terminals push to ADMS over plain HTTP and won't follow a redirect to
 // HTTPS, so /iclock/* is exempted - everything else still gets redirected.
 app.UseWhen(
